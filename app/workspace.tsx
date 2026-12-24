@@ -19,14 +19,16 @@ import Products from './products';
 //LIM_20261126 : 대화 중심 자료·장비 화면 연결
 import {Documents,Equipment} from './catalog';
 import {Camera} from 'lucide-react';
-import {teams,today,dateAdd,interpret} from '../lib/domain.mjs';
+import {teams as defaultTeams,today,dateAdd,interpret} from '../lib/domain.mjs';
 const nav=[['home','업무 홈',LayoutDashboard],['calendar','업무 달력',CalendarDays],['tasks','팀별 업무',Users],['products','카메라 · 제품 QR',Camera],['inventory','재고 · 부품 추적',Boxes],['messenger','팀 메신저',MessageSquare],['files','자료관리',FolderOpen],['equipment','장비 관리',MapPin],['records','업무 기록',ClipboardList],['audit','변경 이력',History],['staff','관리자',ShieldCheck]] as const;
 const blank={tasks:[],events:[],inventory:[],messages:[],files:[],audit:[]};
 const fmt=(d:string)=>new Date(d).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-const teamNames=Object.keys(teams);
+const teamNames=Object.keys(defaultTeams);
 //LIM_20261224 : 독립 시험 서버의 상태와 절약형 동기화 주기 적용
 export default function Workspace(){
  const [state,setState]=useState<any>(blank),[revision,setRevision]=useState(0),[user,setUser]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[unauth,setUnauth]=useState(false);
+ //LIM_20261224 : 직원 실명은 로그인 후 서버에서 받은 팀별 명부만 사용
+ const teams:Record<string,string[]>=state?.roster??defaultTeams;
  const [page,setPage]=useState('home'),[mobileNav,setMobileNav]=useState(false),[assistant,setAssistant]=useState(false),[query,setQuery]=useState(''),[team,setTeam]=useState('전체'),[room,setRoom]=useState('전체'),[company,setCompany]=useState('전체'),[kind,setKind]=useState('전체');
  const [modal,setModal]=useState<any>(null),[form,setForm]=useState<any>({}),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[chat,setChat]=useState<any[]>([]),[input,setInput]=useState(''),[message,setMessage]=useState(''),[listening,setListening]=useState(false),[draft,setDraft]=useState<any>(null),[month,setMonth]=useState(today().slice(0,7)),[selectedDate,setSelectedDate]=useState(today());
  //LIM_20261130 : 상시 입력창의 카메라 실행 요청을 QR 화면으로 전달
@@ -71,7 +73,7 @@ export default function Workspace(){
  useEffect(()=>{function key(e:KeyboardEvent){if(e.key==='Escape'){setModal(null);setAssistant(false);setMobileNav(false);}if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();setAssistant(v=>!v);}}window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  async function commit(type:string,payload:any,expectedRevision=revision){if(busyRef.current)return false;if(!permits(user,type)){setToast('이 작업에 대한 권한이 없습니다.');return false;}const before=accessRef.current;setBusy(true);busyRef.current=true;try{const r=await fetch('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,payload,revision:expectedRevision,requestId:crypto.randomUUID()})});const d:any=await r.json();if(!r.ok){if(r.status===403)void refresh();throw Error(d.error);}if(before!==accessRef.current)return false;seq.current++;setState(d.state);setRevision(d.revision);setToast('저장되었습니다. 관련 화면과 변경 이력에 반영했습니다.');return true;}catch(e){setToast((e as Error).message);return false;}finally{setBusy(false);busyRef.current=false;}}
  function go(p:string){if(!can(p)){setToast('이 메뉴에 대한 권한이 없습니다.');return;}setRecSeed({});setTradeTab('');setPage(p);setMobileNav(false);setQuery('');}
- function open(type:string,values:any={}){if(type!=='progress'&&!edit(type==='event'?'calendar':type==='inventory'?'inventory':'tasks')){setToast('등록 권한이 없습니다.');return;}setForm({title:'',team:'SETUP팀',owner:'담당자04',due:today(),date:today(),end:today(),kind:type==='event'?'출장':'입고',qty:1,location:'세종1클린룸',priority:'보통',note:'',...values});setModal({type,...values});}
+ function open(type:string,values:any={}){if(type!=='progress'&&!edit(type==='event'?'calendar':type==='inventory'?'inventory':'tasks')){setToast('등록 권한이 없습니다.');return;}setForm({title:'',team:'SETUP팀',owner:teams['SETUP팀'][0],due:today(),date:today(),end:today(),kind:type==='event'?'출장':'입고',qty:1,location:'세종1클린룸',priority:'보통',note:'',...values});setModal({type,...values});}
  async function saveForm(e:React.FormEvent){e.preventDefault();const type=modal.type==='task'?'task.create':modal.type==='event'?'event.create':modal.type==='progress'?'task.progress':'inventory.move';if(await commit(type,form))setModal(null);}
  function openTrade(category:string){go('files');setTradeTab(category);setAssistant(false);}
  function openRecords(seed:any){go('records');setRecSeed(seed);setAssistant(false);}

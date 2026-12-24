@@ -1,4 +1,6 @@
 //LIM_20261224 : Render와 로컬 미리보기에서 웹 화면과 API를 같은 출처로 제공
+//LIM_20261224 : 서버 간 한시적 이전 경로
+import {transition} from './transition';
 import {createServer,type IncomingMessage} from 'node:http';
 import {readFileSync,readdirSync} from 'node:fs';
 import {extname} from 'node:path';
@@ -24,6 +26,7 @@ async function handle(req:IncomingMessage,origin:string){
  const path=url.pathname;
  if(path==='/healthz')return Response.json({ok:true});
  if(url.origin!==origin||req.headers.host!==url.host)return new Response('잘못된 주소',{status:400});
+ if(path==='/api/site-transition')return transition(req);
  const route=api.get(path);
  const method=req.method||'GET';
  if(!route){
