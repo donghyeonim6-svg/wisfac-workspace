@@ -138,6 +138,22 @@ try{
  const qDept=await deptRow('품질팀');
  await call('staff',{...await find(qa.login),action:'member',status:'active',role:'editor',grants:{inventory:2},deptVersion:qDept.version},admin);
  const qaSession=(await login(qa)).session;
+ //LIM_20261224 : 가입 시 직접 입력한 직급을 관리자만 수정하며 다른 직원과 권한·상태·세션은 그대로 유지
+ const beforePromotion=await find(qa.login);
+ assert.equal(beforePromotion.position,qa.position);
+ const promote={action:'updatePosition',id:beforePromotion.id,version:beforePromotion.version,position:'선임 연구원'};
+ await call('staff',promote,qaSession,403);
+ await call('staff',{...promote,position:'  '},admin,400);
+ await call('staff',{...promote,position:'가'.repeat(41)},admin,400);
+ await call('staff',{...promote,id:mgr.row.id,version:mgr.row.version},mgr.session,403);
+ const promoted=await call('staff',{...promote,role:'admin',status:'blocked',grants:{},department:'CS팀'},admin);
+ await call('staff',{...promote,position:'오래된 요청'},admin,409);
+ const afterPromotion=await find(qa.login);
+ assert.equal(promoted.version,beforePromotion.version+1);
+ assert.deepEqual(afterPromotion,{...beforePromotion,position:promote.position,version:promoted.version,changed:afterPromotion.changed});
+ assert.equal((await find(base.login)).position,base.position);
+ assert((await call('staff',null,admin)).logs.some((l:any)=>l.previous.position===qa.position&&l.current.position===promote.position));
+ console.log('PASS signup position, employee promotion, permissions and stale changes');
  const work=async()=>await call('workspace',null,qaSession);
  const assign={title:'부서 이관',team:'품질팀',owner:qa.name,date:'2026-12-24',due:'2026-12-24'};
  for(const type of ['task.create','event.create','message.send']){

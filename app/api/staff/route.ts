@@ -45,7 +45,8 @@ export async function POST(req:Request){
     const name=typeof p.name==='string'?p.name.trim():'';
     const department=typeof p.department==='string'?p.department.trim():'';
     //LIM_20261224 : 계정 삭제는 수정 폼 대신 서버에 저장된 직원 정보로만 처리
-    if(p.action!=='delete'&&(!department||department.length>40||/[\x00-\x1F]/.test(department+name)))return bad();
+    //LIM_20261224 : 직급만 수정할 때는 소속과 권한을 전달받지 않음
+    if(p.action!=='delete'&&p.action!=='updatePosition'&&(!department||department.length>40||/[\x00-\x1F]/.test(department+name)))return bad();
     //LIM_20261224 : 구버전 앱에서도 통합 팀 신설 및 배정은 거부하고 기존 계정의 차단은 허용
     const retired=retiredTeam(department);
     const selectTeam=()=>json({error:'생산팀 또는 CS팀을 선택해 주세요.'},400);
@@ -62,6 +63,26 @@ export async function POST(req:Request){
     if(!c.user.admin)return denied();
     const {db,member}=c;
     if(!Number.isSafeInteger(p.version)||p.version<0)return bad();
+    //LIM_20261224 : 진급 시 선택한 직원의 직급만 변경하고 기존 권한과 로그인 상태 유지
+    if(p.action==='updatePosition'){
+      const position=typeof p.position==='string'?p.position.trim():'';
+      if(typeof p.id!=='string'||!position||position.length>40||/[\x00-\x1F\x7F]/.test(position))
+        return json({error:'직급은 1~40자로 입력하세요.'},400);
+      const row=await db.prepare(`SELECT m.id,m.role,m.email,m.version,a.position FROM members m
+        JOIN employee_accounts a ON a.member=m.id WHERE m.id=?`).bind(p.id).first<any>();
+      if(!row||row.version!==p.version)return conflict();
+      if(!mayManage(member,row,row.role))return denied();
+      if(row.position===position)return json({ok:true,version:row.version});
+      const [changed]=await db.batch([
+        db.prepare(`UPDATE members SET changed=?,version=version+1
+          WHERE id=? AND version=? AND role=? AND ${stillAllowed}`).bind(at,row.id,row.version,row.role,...versionOf(member)),
+        db.prepare('UPDATE employee_accounts SET position=? WHERE member=? AND changes()=1').bind(position,row.id),
+        db.prepare(`INSERT INTO permission_log(id,at,actor,target,previous,current)
+          SELECT ?,?,?,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),at,c.email,row.email,
+            JSON.stringify({position:row.position,grants:{}}),JSON.stringify({position,grants:{}}))
+      ]);
+      return changed.meta.changes?json({ok:true,version:row.version+1}):conflict();
+    }
     //LIM_20261224 : 관리자 권한과 대상 버전을 다시 확인한 경우에만 계정·세션·인계 요청을 함께 삭제
     if(p.action==='delete'){
       if(typeof p.id!=='string'||!p.id||typeof p.confirm!=='string')return bad();

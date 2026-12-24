@@ -45,6 +45,8 @@ export function Gate({gate,refresh}:any){
   </section></div>;
 }
 function describe(x:any){
+  //LIM_20261224 : 직원 직급 변경 전후를 기존 이력에 표시
+  if(x.position)return '직급 · '+x.position;
   //LIM_20261224 : 삭제된 권한 기록에 빈 권한 목록 대신 삭제 상태 표시
   //LIM_20261224 : 부서 삭제 결과에 직원 이동 수와 새 소속을 표시
   if(x.status==='departmentDeleted')return '부서 삭제'+(x.count?' · '+x.count+'명 → '+x.moveTo:'');
@@ -53,6 +55,8 @@ function describe(x:any){
 }
 export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()=>Promise<void>}){
  //LIM_20261224 : 삭제 확인은 수정 중인 이름과 분리해 저장된 계정으로만 진행
+ //LIM_20261224 : 가입자가 직접 입력한 직급을 직원별로 별도 수정
+ const [position,setPosition]=useState('');
  const [deleteText,setDeleteText]=useState<string|null>(null);
  const [reset,setReset]=useState(''),[verify,setVerify]=useState(false);
  const [data,setData]=useState<any>(null),[draft,setDraft]=useState<any>(null),[tab,setTab]=useState('member');
@@ -85,7 +89,7 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  const full=member&&['admin','manager'].includes(draft?.role);
  const preset=member?dept(draft?.department)?.grants||{}:{};
  const access=effective({...draft,status:'active'},preset).permissions;
- function choose(x:any){setMoveTo('');setDeleteText(null);setReset('');setVerify(false);setConfirm(null);setDraft(x);if(x&&window.innerWidth<1080)requestAnimationFrame(()=>document.querySelector('.staff-detail')?.scrollIntoView({block:'start'}));setError('');setNotice('');}
+ function choose(x:any){setPosition(x?.position||'');setMoveTo('');setDeleteText(null);setReset('');setVerify(false);setConfirm(null);setDraft(x);if(x&&window.innerWidth<1080)requestAnimationFrame(()=>document.querySelector('.staff-detail')?.scrollIntoView({block:'start'}));setError('');setNotice('');}
  function patch(values:any){setReset('');setVerify(false);setConfirm(null);setDraft({...draft,...values});setNotice('');}
  function changeTab(t:string){setTab(t);choose(null);setFilter('all');setQ('');void load();}
  //LIM_20261224 : 입력한 식별자와 선택한 직원 버전을 대조한 후 목록과 인계 상태 갱신
@@ -99,6 +103,18 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
      document.querySelector('.staff-tools')?.scrollIntoView({block:'center'});
      await load();
      await refresh();
+   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ //LIM_20261224 : 진급 시 부서·역할·승인 상태를 건드리지 않고 직급만 저장
+ async function savePosition(){
+   if(busy||locked||!selected?.login||!position.trim()||position.trim()===selected.position)return;
+   setBusy(true);setError('');setNotice('');setConfirm(null);
+   try{
+     const {version}=await call({action:'updatePosition',id:selected.id,version:selected.version,position:position.trim()});
+     const saved={position:position.trim(),version};
+     setData({...data,people:people.map(m=>m.id===selected.id?{...m,...saved}:m)});
+     setDraft({...draft,...saved});setPosition(saved.position);
+     setNotice(selected.name+' · 직급 변경 완료 · '+selected.position+' → '+saved.position);
    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  async function issue(){
@@ -206,7 +222,11 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  <button className="primary" disabled={busy||deleteText.trim()!==identifier} onClick={deleteEmployee}><Trash2 size={16}/>{busy?'삭제 중…':'영구 삭제'}</button>
  </div></section>}
  {member&&<p>{draft.email} · {statusName(draft.status)}</p>}
- {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo} · {draft.position}</strong>
+ {/* //LIM_20261224 : 직원 권한 화면에서 선택한 직원의 직급만 직접 입력해 저장 */}
+ {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo}{(locked||deleteText!==null)&&' · '+draft.position}</strong>
+ {!locked&&deleteText===null&&<form className="staff-position" onSubmit={e=>{e.preventDefault();void savePosition();}}>
+ <label>직급<input required maxLength={40} disabled={busy} value={position} onChange={e=>setPosition(e.target.value)}/></label>
+ <button className="secondary" disabled={busy||!position.trim()||position.trim()===selected.position}>직급 저장</button></form>}
  {draft.status==='pending'&&<p className="staff-note">신청자가 직접 입력한 정보입니다. 이메일 소유 여부는 자동으로 확인되지 않습니다. 승인 전 사번과 연락처를 사내 명부와 대조하세요.</p>}</>}
  {locked&&<p className="staff-note"><LockKeyhole size={14}/> 본인과 소유자 권한은 변경할 수 없습니다. 다른 관리자 권한은 소유자가 관리합니다.</p>}
  <fieldset disabled={!!locked||busy||deleteText!==null}>
