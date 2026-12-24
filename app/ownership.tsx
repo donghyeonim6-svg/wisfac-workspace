@@ -1,6 +1,8 @@
 'use client';
 //LIM_20261224 : 관리자 인계 요청과 수락을 분리하고 당사자별로 권한 변경 내용을 안내
 import React,{useState} from 'react';
+//LIM_20261224 : 관리자 인계 화면에서도 폐지된 부서 대신 재지정 안내 표시
+import {retiredTeam} from '../lib/domain.mjs';
 import {ShieldCheck} from 'lucide-react';
 
 export type Handoff={requestId:string,outgoing:boolean,other:string,expires:number};
@@ -46,7 +48,7 @@ export function Transfer({me,people,handoff,refresh}:Props&{me:Member,people:Mem
      관리자만 추가하려면 직원 권한에서 역할을 ‘관리자’로 설정하세요.</div>
     {choices.length?<><label>인계받을 직원<select required disabled={busy} value={id} onChange={e=>{select(e.target.value);report('');}}>
       <option value="">승인된 직원을 선택하세요</option>
-      {choices.map(m=><option value={m.id} key={m.id}>{[m.name,m.department,m.login||m.email].filter(Boolean).join(' · ')}</option>)}
+      {choices.map(m=><option value={m.id} key={m.id}>{[m.name,retiredTeam(m.department)?'부서 재지정 필요':m.department,m.login||m.email].filter(Boolean).join(' · ')}</option>)}
     </select></label>
     {target&&<fieldset key={id} disabled={busy}>
       <strong>{[target.name,target.employeeNo,target.email].filter(Boolean).join(' · ')}</strong>

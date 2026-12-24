@@ -3,7 +3,7 @@
 import {env} from '../../../server/storage';
 import {identity,authorize,json,sameSite,denied,conflict,parseMember,stillAllowed,versionOf} from '../../../lib/membership';
 import {cleanGrants,mayManage} from '../../../lib/access.mjs';
-import {teams} from '../../../lib/domain.mjs';
+import {teams,retiredTeam} from '../../../lib/domain.mjs';
 export const dynamic='force-dynamic';
 const error=()=>json({error:'권한 정보를 처리하지 못했습니다. 다시 시도해 주세요.'},503);
 const bad=()=>json({error:'이름, 부서, 상태 및 권한 값을 확인하세요.'},400);
@@ -21,8 +21,12 @@ export async function GET(req:Request){
       //LIM_20261224 : 탈퇴 후에도 계정 이력을 유지하고 재가입 계정과 구분
       c.db.prepare('SELECT h.*,a.login,m.name FROM account_history h LEFT JOIN members m ON m.id=h.member LEFT JOIN employee_accounts a ON a.member=h.member ORDER BY h.at DESC LIMIT 100')
     ]);
-    return json({me:c.uid,history:history.results,people:people.results.map(parseMember),
-      departments:departments.results.map((d:any)=>({...d,grants:JSON.parse(String(d.grants))})),
+    //LIM_20261224 : 부서 목록에서 폐지 팀을 빼되 소속 변경 전까지 기존 직원의 상속 권한 유지
+    const presets=departments.results.map((d:any)=>({...d,grants:JSON.parse(String(d.grants))}));
+    const peopleList=people.results.map(parseMember).map(m=>retiredTeam(m.department)
+      ?{...m,priorPreset:presets.find(d=>d.department===m.department)}:m);
+    return json({me:c.uid,history:history.results,people:peopleList,
+      departments:presets.filter(d=>!retiredTeam(d.department)),
       logs:logs.results.map((l:any)=>({...l,previous:JSON.parse(String(l.previous)),current:JSON.parse(String(l.current))}))});
   }catch{return error();}
 }
@@ -38,6 +42,10 @@ export async function POST(req:Request){
     const department=typeof p.department==='string'?p.department.trim():'';
     //LIM_20261224 : 계정 삭제는 수정 폼 대신 서버에 저장된 직원 정보로만 처리
     if(p.action!=='delete'&&(!department||department.length>40||/[\x00-\x1F]/.test(department+name)))return bad();
+    //LIM_20261224 : 구버전 앱에서도 통합 팀 신설 및 배정은 거부하고 기존 계정의 차단은 허용
+    const retired=retiredTeam(department);
+    const selectTeam=()=>json({error:'생산팀 또는 CS팀을 선택해 주세요.'},400);
+    if(retired&&p.action!=='delete'&&!(p.action==='member'&&p.status==='blocked'))return selectTeam();
     const at=new Date().toISOString();
     if(p.action==='request'){
       if(!name||name.length>40)return bad();
@@ -91,6 +99,7 @@ export async function POST(req:Request){
       if(!name||name.length>40||!['active','blocked'].includes(p.status)||typeof p.id!=='string')return bad();
       const row=await db.prepare('SELECT * FROM members WHERE id=?').bind(p.id).first<any>();
       if(!row||!mayManage(member,row,p.role))return denied();
+      if(retired&&row.department!==department)return selectTeam();
       if(p.status==='active'&&!known)return json({error:'등록된 부서를 선택하거나 부서 권한에서 먼저 추가하세요.'},400);
       if((dept?.version||0)!==p.deptVersion||row.version!==p.version)return conflict();
       previous=profile(parseMember(row));current={name,department,role:p.role,status:p.status,grants};target=row.email;

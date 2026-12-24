@@ -7,7 +7,7 @@ import {Trash2,ShieldCheck,Search,Link2,Check,ChevronRight,LockKeyhole,RefreshCw
 //LIM_20261224 : 소유자에게만 인계 전용 탭 제공
 import {Transfer,type Handoff} from './ownership';
 import {accountAction} from './accounts';
-import {teams} from '../lib/domain.mjs';
+import {teams,retiredTeam} from '../lib/domain.mjs';
 import {menus,defaults,levels,roles,statuses,effective,mayManage} from '../lib/access.mjs';
 const roleName=(key:string)=>(roles as any)[key];
 const statusName=(key:string)=>(statuses as any)[key];
@@ -62,7 +62,9 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  useEffect(()=>{void load();},[]);
  const people:any[]=data?.people||[];
  const me=people.find(m=>m.id===data?.me);
- const dept=(name:string)=>data?.departments.find((d:any)=>d.department===name);
+ //LIM_20261224 : 폐지 부서는 선택할 수 없도록 하고 기존 권한은 새 소속을 정할 때까지 표시
+ const dept=(name:string)=>retiredTeam(name)?draft?.priorPreset:data?.departments.find((d:any)=>d.department===name);
+ const needsDepartment=retiredTeam(draft?.department);
  const departments=Array.from(new Set<string>([...names,...(data?.departments||[]).map((d:any)=>d.department)]));
  const pending=people.filter(x=>x.status==='pending').length;
  const shown=people.filter(m=>(filter==='all'||filter===m.status)&&[m.email,m.name,m.department,m.employeeNo||'',m.login||''].some(v=>v.toLowerCase().includes(q.toLowerCase())))
@@ -132,7 +134,7 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  <div className="staff-find"><Search size={17}/><input aria-label="직원 검색" placeholder="이름, 아이디, 사번 검색" value={q} onChange={e=>setQ(e.target.value)}/></div>
  <div className="staff-filters">{[['all','전체'],['pending','대기'],['active','사용 중'],['blocked','차단']].map(([k,n])=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)}>{n}</button>)}</div>
  {shown.map(m=><button className="staff-person" disabled={busy} key={m.id} aria-pressed={draft?.id===m.id} onClick={()=>choose(m)}>
- <span><b>{m.name||(m.role==='admin'?'소유자':m.email)}{me.id===m.id?' (나)':''}</b><small>{m.login?m.login+' · '+m.employeeNo:m.email}</small><small>{m.department||'전체 부서'} · {roleName(m.role)}</small></span>
+ <span><b>{m.name||(m.role==='admin'?'소유자':m.email)}{me.id===m.id?' (나)':''}</b><small>{m.login?m.login+' · '+m.employeeNo:m.email}</small><small>{retiredTeam(m.department)?'부서 재지정 필요':m.department||'전체 부서'} · {roleName(m.role)}</small></span>
  <em className={m.status}>{statusName(m.status)}</em></button>)}
  {!shown.length&&<p>조건에 맞는 직원이 없습니다.</p>}</>:<>
  <h2>부서 {departments.length}개</h2>
@@ -168,11 +170,12 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  {member?<div className="staff-fields">
  <label>직원 이름<input value={draft.name} maxLength={40} onChange={e=>patch({name:e.target.value})}/></label>
  <label>부서<select value={draft.department} onChange={e=>patch({department:e.target.value})}>
- {!departments.includes(draft.department)&&<option value={draft.department}>{draft.department||'전체 부서'}{!locked?' (미등록)':''}</option>}
+ {needsDepartment?<option value={draft.department} disabled>새 부서 선택</option>:!departments.includes(draft.department)&&<option value={draft.department}>{draft.department||'전체 부서'}{!locked?' (미등록)':''}</option>}
  {departments.map(d=><option key={d}>{d}</option>)}</select></label>
  <label>역할<select value={draft.role} onChange={e=>patch({role:e.target.value,grants:e.target.value==='viewer'?Object.fromEntries(Object.entries(draft.grants).map(([k,v])=>[k,Math.min(1,Number(v))])):draft.grants})}>
  {['viewer','editor',...(me.role==='admin'||full?['manager']:[]),...(draft.role==='admin'?['admin']:[])].map(r=><option value={r} key={r}>{roleName(r)}</option>)}</select></label>
  </div>:draft.adding&&<label>부서명<input value={draft.department} maxLength={40} onChange={e=>patch({department:e.target.value})}/></label>}
+ {needsDepartment&&<p className="staff-note">{member?'기존 권한은 유지됩니다. 새 소속을 선택한 후 저장하세요.':'생산팀 또는 CS팀을 사용하세요.'}</p>}
  <p>{full?'모든 업무와 직원 권한을 관리할 수 있습니다.':member?draft.role==='viewer'?'열람자는 부서 기본 권한이 높아도 조회까지만 가능합니다.':'부서 기본값 대신 개인별 권한을 선택할 수 있습니다.':'업무 기록과 변경 이력은 기본적으로 숨겨집니다. 업무 기록 이용 시 장비 관리 조회 권한도 필요합니다.'}</p>
  <div className="staff-row staff-label"><span>메뉴</span><span>{member?'개별 설정':'부서 설정'}</span><span>{member?'적용 권한':'기본 권한'}</span></div>
  {menus.map(([k,n,max]:any)=><div className="staff-row" key={k}><b>{n}</b>
@@ -186,7 +189,7 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  <button className="secondary" onClick={()=>setConfirm(null)}>취소</button><button className="primary" onClick={()=>save(confirm.status)}>확인하고 저장</button></div></>}
  {!locked&&!confirm&&<div className="staff-save">
  {member&&draft.status!=='blocked'&&<button className="secondary staff-stop" onClick={()=>save('blocked')}>{draft.status==='pending'?'가입 거절':'접근 차단'}</button>}
- <button className="primary" disabled={!draft.department.trim()||(member&&!draft.name.trim())||(!member&&draft.adding&&departments.includes(draft.department.trim()))} onClick={()=>save('active')}><Check size={16}/>{busy?'저장 중…':!member?'부서 권한 저장':draft.status==='pending'?'승인 및 저장':draft.status==='blocked'?'차단 해제 및 저장':'권한 저장'}</button>
+ <button className="primary" disabled={needsDepartment||!draft.department.trim()||(member&&!draft.name.trim())||(!member&&draft.adding&&departments.includes(draft.department.trim()))} onClick={()=>save('active')}><Check size={16}/>{busy?'저장 중…':!member?'부서 권한 저장':draft.status==='pending'?'승인 및 저장':draft.status==='blocked'?'차단 해제 및 저장':'권한 저장'}</button>
  </div>}</fieldset>
  {member&&draft.login&&!locked&&deleteText===null&&draft.status==='active'&&<div className="reset-panel">
  {reset?<><strong>일회용 재설정 코드</strong><code>{reset}</code>

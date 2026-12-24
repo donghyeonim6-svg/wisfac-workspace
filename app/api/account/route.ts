@@ -7,6 +7,8 @@ import {env} from '../../../server/storage';
 import {json,denied,sameSite,authorize,stillAllowed,versionOf,conflict} from '../../../lib/membership';
 import {activity,allowed,cookieFor,digest,employeeIdentity,passwordHash,randomKey,sessionToken,verifyPassword} from '../../../lib/employee';
 import {mayManage} from '../../../lib/access.mjs';
+//LIM_20261224 : 직접 입력한 폐지 부서로 신규 가입하는 경우도 차단
+import {retiredTeam} from '../../../lib/domain.mjs';
 export const dynamic='force-dynamic';
 const bad=(error:string)=>json({error},400);
 const clean=(v:unknown)=>typeof v==='string'?v.trim():'';
@@ -65,6 +67,7 @@ export async function POST(req:Request){
 
     if(action==='register'){
       const name=clean(p.name),department=clean(p.department),position=clean(p.position);
+      if(retiredTeam(department))return bad('생산팀 또는 CS팀을 선택해 주세요.');
       const email=clean(p.email).toLowerCase(),employeeNo=clean(p.employeeNo).toUpperCase();
       if(![name,department,position].every(v=>v&&v.length<=40&&!/[\x00-\x1F\x7F]/.test(v))||
         !/^[A-Z0-9_-]{1,32}$/.test(employeeNo)||email.length>200||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))

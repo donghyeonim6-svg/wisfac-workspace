@@ -36,10 +36,25 @@ try{
  const workspace=await call('workspace',null,admin);
  assert(workspace.user.owner);assert.equal(workspace.state.inventory.length,0);
  await call('account',{...base,password:'123',confirm:'123'},{},400);
+ //LIM_20261224 : 저장된 통합 부서가 목록과 신규 가입·권한 변경으로 복원되지 않도록 검사
+ const retired='생산/CS팀';
+ const departmentCommand={action:'department',department:retired,grants:{inventory:0},version:0};
+ await client.execute({sql:'INSERT INTO departments(department,grants,version) VALUES (?,?,1)',args:[retired,JSON.stringify(departmentCommand.grants)]});
+ await call('account',{...base,department:retired},{},400);
+ await call('staff',{...departmentCommand,version:1},admin,400);
+ await call('staff',{...departmentCommand,department:'생산 / cs팀'},admin,400);
+ for(const department of ['생산팀','CS팀'])await call('staff',{...departmentCommand,department,grants:{}},admin);
+ const depts=(await call('staff',null,admin)).departments.map((d:any)=>d.department);
+ assert(!depts.includes(retired)&&depts.includes('생산팀')&&depts.includes('CS팀'));
  await call('account',base,{},201);
  await call('account',{...base,action:'login'},{},403);
  const people=await call('staff',null,admin);
  const worker=people.people.find((p:any)=>p.login===base.login);
+ //LIM_20261224 : 기존 직원의 부서 재지정 전까지 부서 권한 보존 및 신규 통합 팀 배정 거부
+ await call('staff',{...worker,action:'member',department:retired,deptVersion:1,status:'active'},admin,400);
+ await client.execute({sql:'UPDATE members SET department=? WHERE id=?',args:[retired,worker.id]});
+ const oldWorker=(await call('staff',null,admin)).people.find((m:any)=>m.id===worker.id);
+ assert.equal(oldWorker.priorPreset.grants.inventory,0);
  await call('staff',{...worker,action:'member',status:'active',role:'editor',grants:{records:2,equipment:1,files:2},deptVersion:0},admin);
  const staff=(await login(base)).session;
  await call('staff',null,staff,403);
