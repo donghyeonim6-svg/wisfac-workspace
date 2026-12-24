@@ -24,9 +24,9 @@ test('대기·차단 계정은 관리자 역할이 있어도 모든 접근 거�
 test('부서 기본값, 개인 예외와 열람자 상한 적용',()=>{
  const p=effective(person,{inventory:3,files:2,tasks:2});
  assert.equal(p.permissions.tasks,0);assert(permits(p,'inventory.move'));
- assert(!permits(p,'product.delete'));assert(!permits(p,'product.restore'));
+ assert(!permits(p,'product.delete'));assert(!permits(p,'product.restore'));assert(!permits(p,'product.import'));
  assert(permits(p,'file.register'));assert(!permits(p,'maps.configure'));
- assert(permits(effective({...person,grants:{inventory:3}}),'product.delete'));
+ assert(permits(effective({...person,grants:{inventory:3}}),'product.delete'));assert(permits(effective({...person,grants:{inventory:3}}),'product.import'));
  assert(!permits(effective({...person,role:'viewer'}),'inventory.move'));
  assert(!permits(p,'unknown.command'));assert(!permits(p,'constructor'));
  assert.throws(()=>cleanGrants({inventory:4}));assert.throws(()=>cleanGrants({files:3}));

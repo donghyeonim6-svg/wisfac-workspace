@@ -52,10 +52,13 @@ export async function POST(req:Request){
     //LIM_20261223 : 권한 거부 시에도 요청 본문을 소비해 다음 연결의 재사용 오류 방지
     if(Number(req.headers.get('content-length'))>120000)return json({error:'요청이 너무 큽니다.'},413);
     const raw=await req.text();
-    if(raw.length>30000)return json({error:'요청이 너무 큽니다.'},413);
+    //LIM_20261224 : 재고 원재료 일괄 요청만 기존보다 큰 본문을 허용
+    if(raw.length>100000)return json({error:'요청이 너무 큽니다.'},413);
+    let command:any;
+    try{command=JSON.parse(raw);}catch{return json({error:'요청을 확인하세요.'},400);}
+    if(raw.length>30000&&command.type!=='product.import')return json({error:'요청이 너무 큽니다.'},413);
     const c=await context(req);
     if(c instanceof Response)return c;
-    const command=JSON.parse(raw);
     if(!permits(c.user,command?.type))return denied();
     if(c.state.applied.includes(command.requestId))return json({state:visible(c.state,c),revision:c.revision,duplicate:true});
     if(command.revision!==c.revision)return conflict();
