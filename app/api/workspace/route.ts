@@ -3,7 +3,8 @@
 //LIM_20261224 : 앱 동기화 시 로그인한 당사자의 관리자 인계 요청만 전달
 //LIM_20261224 : 업무와 부서 명부를 동일한 시점에 조회하고 실제 직원 이름은 권한에 따라 전달
 //LIM_20261224 : 승인된 직원의 직급은 화면용 응답에만 포함
-import {activePeopleQuery,staffLabels} from '../../../lib/staff-labels';
+//LIM_20261224 : 화면과 저장 검증에서 같은 사번별 직원 명부 사용
+import {activePeopleQuery,staffLabels,staffIndex} from '../../../lib/staff-labels';
 import {directory,departmentQuery} from '../../../lib/departments';
 import {handoffFor} from '../../../lib/ownership';
 import {env} from '../../../server/storage';
@@ -26,11 +27,15 @@ async function context(request:Request){
   }
   if(!row)throw Error('DB');
   const state=JSON.parse(row.payload);
-  return {...c,state,revision:row.revision,people:people.results,directory:directory(state,departments.results,people.results)};
+  const index=staffIndex(people.results);
+  const self=index.people.find(p=>p.id===c.uid);
+  return {...c,state,revision:row.revision,index,directory:{
+    ...directory(state,departments.results,people.results),resolve:index.resolve,actorRef:self?index.reference(self):undefined
+  }};
 }
 function visible(state:any,c:any){
   const view=project({...state,roster:c.directory.roster},c.user);
-  return {...staffLabels(view,c.people,c.uid),teamNames:c.directory.names,setupTeam:c.directory.setup};
+  return {...staffLabels(view,c.index,c.uid),teamNames:c.directory.names,setupTeam:c.directory.setup};
 }
 const unavailable=()=>json({error:'업무 저장소에 연결하지 못했습니다.'},503);
 export async function GET(req:Request){

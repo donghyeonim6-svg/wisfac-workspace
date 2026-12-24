@@ -103,10 +103,12 @@ try{
  assert.equal(afterDelete.handoff,null);
  //LIM_20261224 : 업무와 이력은 동일하고 계정으로 추가된 담당자만 현재 명부에서 제외
  //LIM_20261224 : 계정 삭제 시 표시용 명부에서도 제외하고 업무 원본은 유지
- const {roster:beforeRoster,rosterLabels:beforeLabels,...beforeWork}=beforeDelete.state;
- const {roster:afterRoster,rosterLabels:afterLabels,...afterWork}=afterDelete.state;
+ //LIM_20261224 : 동명이인을 구분하는 선택 목록에서도 삭제한 직원만 제외
+ const {roster:beforeRoster,rosterLabels:beforeLabels,assignees:beforePeople,...beforeWork}=beforeDelete.state;
+ const {roster:afterRoster,rosterLabels:afterLabels,assignees:afterPeople,...afterWork}=afterDelete.state;
  assert.equal(beforeLabels['영업팀'].teststaff,'teststaff 담당');
  assert.equal(afterLabels['영업팀'].teststaff,undefined);
+ assert.deepEqual(afterPeople['영업팀'],beforePeople['영업팀'].filter((p:any)=>p.name!=='teststaff'));
  assert.deepEqual(afterWork,beforeWork);
  assert(beforeRoster['영업팀'].includes('teststaff')&&!afterRoster['영업팀'].includes('teststaff'));
  assert.equal(await find(remove.confirm),undefined);
@@ -169,7 +171,7 @@ try{
  const fullName=qa.name+' '+promote.position;
  assert.equal(displayed.profileLabel,fullName+' ('+qa.login+')');
  assert.equal(displayed.messages.at(-1).author,signed);
- assert.equal(displayed.messages.at(-1).authorLabel,signed+' '+promote.position);
+ assert.equal(displayed.messages.at(-1).authorLabel,fullName);
  assert.equal(displayed.tasks[0].owner,qa.name);
  assert.equal(displayed.tasks[0].ownerLabel,fullName);
  assert.equal(displayed.events.at(-1).ownerLabel,fullName);
@@ -181,21 +183,51 @@ try{
  await call('staff',{...promote,version:promoted.version,position:'책임 연구원'},admin);
  const latest=(await work()).state;
  assert.equal(latest.tasks[0].ownerLabel,qa.name+' 책임 연구원');
- assert.equal(latest.messages.at(-1).authorLabel,signed+' 책임 연구원');
+ assert.equal(latest.messages.at(-1).authorLabel,qa.name+' 책임 연구원');
  assert.equal(await originalPayload(),stored);
  //LIM_20261224 : 동명이인의 잘못된 직급 표시와 메신저 전용 계정으로의 명부 노출 방지
  const twin={...qa,login:'chatonly',employeeNo:'CHAT1',email:'chatonly@example.test',position:'주임'};
  await call('account',twin,{},201);
  assert.equal((await work()).state.tasks[0].ownerLabel,qa.name+' 책임 연구원');
  await call('staff',{...await find(twin.login),action:'member',status:'active',deptVersion:qDept.version,
-   grants:{tasks:0,calendar:0,messenger:1}},admin);
- const limited=(await call('workspace',null,(await login(twin)).session)).state;
+   role:'editor',grants:{tasks:0,calendar:0,messenger:2}},admin);
+ const twinSession=(await login(twin)).session;
+ const limited=(await call('workspace',null,twinSession)).state;
+ assert.equal(limited.assignees,undefined);
  assert.equal(limited.roster,undefined);
  assert.equal(limited.rosterLabels,undefined);
  assert.equal(limited.tasks.length,0);
- assert.equal(limited.messages.at(-1).authorLabel,signed+' 책임 연구원');
- assert.equal((await work()).state.tasks[0].ownerLabel,qa.name);
+ //LIM_20261224 : 같은 부서의 동명이인을 각각 표시하되 이름·직급 외에 사번이나 아이디는 표시하지 않음
+ const qaLabel=qa.name+' 책임 연구원',twinLabel=twin.name+' 주임';
+ assert.equal(limited.messages.at(-1).authorLabel,qaLabel);
+ const both=(await work()).state;
+ const options=both.assignees['품질팀'];
+ assert.deepEqual(options.map((p:any)=>p.label).sort(),[qaLabel,twinLabel].sort());
+ assert(!JSON.stringify(options).includes(twin.employeeNo));
+ const qaRef=options.find((p:any)=>p.label===qaLabel).ref;
+ const twinRef=options.find((p:any)=>p.label===twinLabel).ref;
+ assert.notEqual(qaRef,twinRef);
+ assert.equal(both.tasks[0].ownerLabel,qaLabel);
+ const send=async(type:string,payload:any,session=qaSession,expected=200)=>call('workspace',
+   {type,payload,revision:(await work()).revision,requestId:crypto.randomUUID()},session,expected);
+ await send('task.create',assign,qaSession,400);
+ await send('task.create',{...assign,ownerRef:'unknown'},qaSession,400);
+ await send('task.create',{...assign,ownerRef:twinRef});
+ const chat=await send('message.send',{room:'품질팀',text:'동명이인 구분'},twinSession);
+ assert.equal(chat.state.messages.at(-1).authorLabel,twinLabel);
+ const device=await send('equipment.save',{model:'TEST',serial:'TWIN01',customer:'테스트'},admin);
+ const setup=await send('equipment.setup',{id:device.target,setupOwner:twin.name,setupOwnerRef:twinRef,setupDate:assign.date},admin);
+ assert.equal(setup.state.events.at(-1).ownerLabel,twinLabel);
+ assert.equal(setup.state.equipment.find((e:any)=>e.id===device.target).setupOwnerLabel,twinLabel);
+ await send('event.create',{...assign,ownerRef:twinRef});
+ const linked=(await work()).state;
+ assert.equal(linked.tasks[0].ownerLabel,twinLabel);
+ assert.equal(linked.events.at(-1).ownerLabel,twinLabel);
+ assert.equal(linked.tasks[1].ownerLabel,qaLabel);
+ await send('task.create',{...assign,ownerRef:qaRef});
+ await send('event.create',{...assign,ownerRef:qaRef});
  await call('staff',del(await find(twin.login)),admin);
+ assert.equal((await work()).state.tasks[1].ownerLabel,twin.name);
  console.log('PASS current positions, messenger-only access, duplicate names, unchanged workspace payload');
  const rename={...qDept,original:'품질팀',action:'department',department:'공정팀'};
  await call('staff',{...rename,department:'영업팀'},admin,400);
