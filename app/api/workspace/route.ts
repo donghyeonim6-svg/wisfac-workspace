@@ -2,6 +2,8 @@
 //LIM_20261223 : 승인된 직원에게 허용된 업무만 전달하고 모든 명령의 권한을 저장 전에 재검사
 //LIM_20261224 : 앱 동기화 시 로그인한 당사자의 관리자 인계 요청만 전달
 //LIM_20261224 : 업무와 부서 명부를 동일한 시점에 조회하고 실제 직원 이름은 권한에 따라 전달
+//LIM_20261224 : 승인된 직원의 직급은 화면용 응답에만 포함
+import {activePeopleQuery,staffLabels} from '../../../lib/staff-labels';
 import {directory,departmentQuery} from '../../../lib/departments';
 import {handoffFor} from '../../../lib/ownership';
 import {env} from '../../../server/storage';
@@ -13,10 +15,9 @@ async function context(request:Request){
   const c=await authorize(request);
   if(c instanceof Response)return c;
   const select=c.db.prepare("SELECT payload,revision FROM workspaces WHERE id='main'");
-  const canAssign=c.user.permissions.tasks||c.user.permissions.calendar;
   const [current,departments,people]=await c.db.batch([
     select,c.db.prepare(departmentQuery),
-    c.db.prepare("SELECT department,name FROM members WHERE status='active' AND name<>'' AND ?=1 ORDER BY name").bind(Number(!!canAssign))
+    c.db.prepare(activePeopleQuery)
   ]);
   let row=current.results[0];
   if(!row&&c.user.owner){
@@ -25,11 +26,11 @@ async function context(request:Request){
   }
   if(!row)throw Error('DB');
   const state=JSON.parse(row.payload);
-  return {...c,state,revision:row.revision,directory:directory(state,departments.results,people.results)};
+  return {...c,state,revision:row.revision,people:people.results,directory:directory(state,departments.results,people.results)};
 }
 function visible(state:any,c:any){
   const view=project({...state,roster:c.directory.roster},c.user);
-  return {...view,teamNames:c.directory.names,setupTeam:c.directory.setup};
+  return {...staffLabels(view,c.people,c.uid),teamNames:c.directory.names,setupTeam:c.directory.setup};
 }
 const unavailable=()=>json({error:'업무 저장소에 연결하지 못했습니다.'},503);
 export async function GET(req:Request){

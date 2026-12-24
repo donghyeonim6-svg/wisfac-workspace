@@ -1,5 +1,7 @@
 //LIM_20261223 : 관리자 원문 검토, 장비별 이력 검색 및 메뉴 권한이 있는 직원에게 확정본만 표시
 import {authorize,denied,json,sameSite,conflict,stillAllowed,versionOf} from '../../../lib/membership';
+//LIM_20261224 : 업무 기록 변경자의 원문을 보존하고 조회할 때 직급 추가
+import {activePeopleQuery,actorLabels} from '../../../lib/staff-labels';
 import {digest,randomKey} from '../../../lib/employee';
 import {machines,receive,trail} from '../../../lib/field-store';
 import {sources,validateDetails} from '../../../lib/records.mjs';
@@ -19,7 +21,8 @@ export async function GET(req:Request){
     if(!r)return json({error:'기록이 없습니다.'},404);
     const log=await db.prepare('SELECT at,actor,event FROM record_trail WHERE record=? ORDER BY at DESC LIMIT 50').bind(id).all();
     const docs=await db.prepare('SELECT id,category,name,format FROM trade_docs WHERE record=?').bind(id).all();
-    return json({raw:r.raw,log:log.results,docs:docs.results});
+    const actor=actorLabels((await db.prepare(activePeopleQuery).all()).results);
+    return json({raw:r.raw,log:log.results.map(l=>({...l,actorLabel:actor(l.actor)})),docs:docs.results});
   }
   const where=[user.admin?"stage<>'discarded'":"stage IN ('open','closed')"];
   const values:string[]=[];

@@ -102,8 +102,11 @@ try{
  const afterDelete=await call('workspace',null,admin);
  assert.equal(afterDelete.handoff,null);
  //LIM_20261224 : 업무와 이력은 동일하고 계정으로 추가된 담당자만 현재 명부에서 제외
- const {roster:beforeRoster,...beforeWork}=beforeDelete.state;
- const {roster:afterRoster,...afterWork}=afterDelete.state;
+ //LIM_20261224 : 계정 삭제 시 표시용 명부에서도 제외하고 업무 원본은 유지
+ const {roster:beforeRoster,rosterLabels:beforeLabels,...beforeWork}=beforeDelete.state;
+ const {roster:afterRoster,rosterLabels:afterLabels,...afterWork}=afterDelete.state;
+ assert.equal(beforeLabels['영업팀'].teststaff,'teststaff 담당');
+ assert.equal(afterLabels['영업팀'].teststaff,undefined);
  assert.deepEqual(afterWork,beforeWork);
  assert(beforeRoster['영업팀'].includes('teststaff')&&!afterRoster['영업팀'].includes('teststaff'));
  assert.equal(await find(remove.confirm),undefined);
@@ -160,6 +163,40 @@ try{
   await call('workspace',{type,requestId:crypto.randomUUID(),revision:(await work()).revision,
    payload:type==='message.send'?{room:'품질팀',text:'기존 기록'}:assign},qaSession);
  }
+ //LIM_20261224 : 메신저와 업무·일정에 현재 직급을 표시하되 원래 작성자와 담당자 값은 그대로 저장
+ const displayed=(await work()).state;
+ const signed=qa.login+' · '+qa.name;
+ const fullName=qa.name+' '+promote.position;
+ assert.equal(displayed.profileLabel,fullName+' ('+qa.login+')');
+ assert.equal(displayed.messages.at(-1).author,signed);
+ assert.equal(displayed.messages.at(-1).authorLabel,signed+' '+promote.position);
+ assert.equal(displayed.tasks[0].owner,qa.name);
+ assert.equal(displayed.tasks[0].ownerLabel,fullName);
+ assert.equal(displayed.events.at(-1).ownerLabel,fullName);
+ assert.equal(displayed.rosterLabels['품질팀'][qa.name],fullName);
+ assert.equal((await call('workspace',null,admin)).state.audit[0].actorLabel,signed+' '+promote.position);
+ const originalPayload=async()=>String((await client.execute("SELECT payload FROM workspaces WHERE id='main'")).rows[0].payload);
+ const stored=await originalPayload();
+ assert(!stored.includes('ownerLabel')&&!stored.includes('authorLabel')&&!stored.includes('rosterLabels'));
+ await call('staff',{...promote,version:promoted.version,position:'책임 연구원'},admin);
+ const latest=(await work()).state;
+ assert.equal(latest.tasks[0].ownerLabel,qa.name+' 책임 연구원');
+ assert.equal(latest.messages.at(-1).authorLabel,signed+' 책임 연구원');
+ assert.equal(await originalPayload(),stored);
+ //LIM_20261224 : 동명이인의 잘못된 직급 표시와 메신저 전용 계정으로의 명부 노출 방지
+ const twin={...qa,login:'chatonly',employeeNo:'CHAT1',email:'chatonly@example.test',position:'주임'};
+ await call('account',twin,{},201);
+ assert.equal((await work()).state.tasks[0].ownerLabel,qa.name+' 책임 연구원');
+ await call('staff',{...await find(twin.login),action:'member',status:'active',deptVersion:qDept.version,
+   grants:{tasks:0,calendar:0,messenger:1}},admin);
+ const limited=(await call('workspace',null,(await login(twin)).session)).state;
+ assert.equal(limited.roster,undefined);
+ assert.equal(limited.rosterLabels,undefined);
+ assert.equal(limited.tasks.length,0);
+ assert.equal(limited.messages.at(-1).authorLabel,signed+' 책임 연구원');
+ assert.equal((await work()).state.tasks[0].ownerLabel,qa.name);
+ await call('staff',del(await find(twin.login)),admin);
+ console.log('PASS current positions, messenger-only access, duplicate names, unchanged workspace payload');
  const rename={...qDept,original:'품질팀',action:'department',department:'공정팀'};
  await call('staff',{...rename,department:'영업팀'},admin,400);
  await call('staff',rename,admin);
@@ -169,6 +206,7 @@ try{
  assert.equal((await find(qa.login)).department,'공정팀');
  assert(moved.state.roster['공정팀'].includes(qa.name)&&!moved.state.teamNames.includes('품질팀'));
  assert.equal(moved.state.tasks[0].team,'공정팀');
+ assert.equal(moved.state.tasks[0].ownerLabel,qa.name+' 책임 연구원');
  assert.equal(moved.state.events.at(-1).team,'공정팀');
  assert.equal(moved.state.messages.at(-1).room,'공정팀');
  const drop={action:'deleteDepartment',snapshot:(await deptRow('공정팀')).snapshot,department:'공정팀',confirm:'공정팀',version:(await deptRow('공정팀')).version,count:1};

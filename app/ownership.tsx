@@ -6,7 +6,8 @@ import {retiredTeam} from '../lib/domain.mjs';
 import {ShieldCheck} from 'lucide-react';
 
 export type Handoff={requestId:string,outgoing:boolean,other:string,expires:number};
-type Member={id:string,name:string,department:string,login?:string,email:string,employeeNo?:string,status:string,version:number};
+//LIM_20261224 : 관리자 인계 시에도 직원 이름과 직급을 함께 대조
+type Member={id:string,name:string,position?:string,department:string,login?:string,email:string,employeeNo?:string,status:string,version:number};
 type Props={handoff:Handoff|null,refresh:()=>Promise<void>};
 
 async function send(data:object){
@@ -48,10 +49,10 @@ export function Transfer({me,people,handoff,refresh}:Props&{me:Member,people:Mem
      관리자만 추가하려면 직원 권한에서 역할을 ‘관리자’로 설정하세요.</div>
     {choices.length?<><label>인계받을 직원<select required disabled={busy} value={id} onChange={e=>{select(e.target.value);report('');}}>
       <option value="">승인된 직원을 선택하세요</option>
-      {choices.map(m=><option value={m.id} key={m.id}>{[m.name,retiredTeam(m.department)?'부서 재지정 필요':m.department,m.login||m.email].filter(Boolean).join(' · ')}</option>)}
+      {choices.map(m=><option value={m.id} key={m.id}>{[[m.name,m.position].filter(Boolean).join(' '),retiredTeam(m.department)?'부서 재지정 필요':m.department,m.login||m.email].filter(Boolean).join(' · ')}</option>)}
     </select></label>
     {target&&<fieldset key={id} disabled={busy}>
-      <strong>{[target.name,target.employeeNo,target.email].filter(Boolean).join(' · ')}</strong>
+      <strong>{[[target.name,target.position].filter(Boolean).join(' '),target.employeeNo,target.email].filter(Boolean).join(' · ')}</strong>
       <label>선택한 직원의 {target.login?'아이디':'이메일'} ‘{account}’ 입력
         <input name="confirm" required autoCapitalize="none" autoComplete="off" spellCheck={false}/></label>
       {me.login&&<Password/>}

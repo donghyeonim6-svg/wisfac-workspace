@@ -116,7 +116,8 @@ export default function Records({user,devices,seed,onTrade,onTask}:any){
  <button className="primary" disabled={!raw.trim()||busy} onClick={()=>act('submit')}>검토함에 저장</button></>}
  {mode==='detail'&&row&&<><p className="rec-sub">{row.source} · {when(row.received)} · {status[row.stage]}</p>
  {user.admin&&<><details><summary>관리자 전용 원문 · 처리 이력</summary>
- <pre>{row.raw??'원문을 불러오는 중입니다.'}</pre>{row.log?.map((l:any,i:number)=><small key={i}>{when(l.at)} · {l.actor} · {l.event}</small>)}</details>
+ {/* //LIM_20261224 : 원문 검토 이력의 직원 이름 옆에 직급 표시 */}
+ <pre>{row.raw??'원문을 불러오는 중입니다.'}</pre>{row.log?.map((l:any,i:number)=><small key={i}>{when(l.at)} · {l.actorLabel||l.actor} · {l.event}</small>)}</details>
  {row.docs?.length>0&&<div className="rec-tools">{row.docs.map(docLink)}</div>}
  {row.source==='Outlook'&&<p className="rec-sub">파일명으로 종류를 판별하기 어려운 첨부는 자동 저장하지 않습니다. 첨부가 누락된 경우 Outlook에서 원본을 확인하세요.</p>}
  <p className="rec-info">장비 후보와 추출된 내용을 원문과 대조하세요. 확인되지 않은 원인은 비워 두세요. 저장하면 아래 내용이 업무 기록 열람자에게 공개됩니다.</p>
