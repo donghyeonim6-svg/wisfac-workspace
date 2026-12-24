@@ -53,6 +53,57 @@ try{
  await migrate();
  const restored=await fetch(origin+'/api/files?id='+file.id,{headers:admin});
  assert.deepEqual(Buffer.from(await restored.arrayBuffer()),data);
+ //LIM_20261224 : 가상 계정으로 삭제 권한, 버전 충돌, 기존 세션과 이력, 재가입 및 인계 취소 검사
+ const find=async(login:string)=>(await call('staff',null,admin)).people.find((m:any)=>m.login===login);
+ async function registerTest(loginName:string,role:string){
+   const person={...base,login:loginName,name:loginName,email:loginName+'@example.test',employeeNo:loginName};
+   await call('account',person,{},201);
+   const pending=await find(loginName);
+   await call('staff',{...pending,action:'member',status:'active',role,deptVersion:0},admin);
+   return {person,row:await find(loginName),session:(await login(person)).session};
+ }
+ const mgr=await registerTest('manager1','manager');
+ const other=await registerTest('manager2','manager');
+ const del=({id,login,version}:any)=>({action:'delete',id,confirm:login,version});
+ await call('staff',del(await find(lead.login)),admin,403);
+ await call('staff',del(await find(lead.login)),mgr.session,403);
+ await call('staff',del(mgr.row),mgr.session,403);
+ await call('staff',{...del(other.row),role:'viewer'},mgr.session,403);
+ await call('staff',del(other.row),staff,403);
+ const temp=await registerTest('teststaff','viewer');
+ const remove=del(temp.row);
+ const second=(await login(temp.person)).session;
+ await call('staff',{...remove,confirm:'wrong'},admin,400);
+ await call('staff',{...remove,version:0},admin,409);
+ await call('staff',remove,{...admin,origin:'https://example.test'},403);
+ await call('workspace',null,second);
+ await call('account',{action:'issue',id:remove.id,version:remove.version},admin);
+ await call('ownership',{action:'offer',id:remove.id,sender:people.me,senderVersion:0,version:remove.version,confirm:remove.confirm,password:ownerPass},admin);
+ const beforeDelete=await call('workspace',null,admin);
+ assert(beforeDelete.handoff?.outgoing);
+ await call('staff',remove,mgr.session);
+ await call('staff',remove,mgr.session,409);
+ const afterDelete=await call('workspace',null,admin);
+ assert.equal(afterDelete.handoff,null);
+ assert.deepEqual(afterDelete.state,beforeDelete.state);
+ assert.equal(await find(remove.confirm),undefined);
+ for(const auth of [temp.session,second])await call('workspace',null,auth,401);
+ await call('account',{action:'login',login:remove.confirm,password:base.password},{},401);
+ for(const table of ['employee_accounts','employee_sessions','ownership_requests']){
+   const rows=await client.execute({sql:'SELECT * FROM '+table+' WHERE '+(table==='ownership_requests'?'recipient':'member')+'=?',args:[remove.id]});
+   assert.equal(rows.rows.length,0);
+ }
+ const log=await call('staff',null,admin);
+ assert.equal(log.logs.filter((l:any)=>l.current.status==='deleted').length,1);
+ assert(log.history.some((h:any)=>h.member===remove.id&&h.event.startsWith('계정 삭제')));
+ await call('account',temp.person,{},201);
+ const again=await find(remove.confirm);
+ assert.notEqual(again.id,remove.id);
+ assert.equal(again.status,'pending');
+ await call('staff',del(again),admin);
+ await call('staff',del(other.row),admin);
+ await call('workspace',null,other.session,401);
+ console.log('PASS staff deletion, permissions, sessions, handoff, retained history, re-registration');
  const offer={action:'offer',id:worker.id,sender:people.me,senderVersion:0,version:1,confirm:base.login,password:ownerPass};
  await call('ownership',offer,staff,403);
  await call('ownership',offer,admin);

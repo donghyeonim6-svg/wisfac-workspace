@@ -18,7 +18,8 @@ export async function GET(req:Request){
       c.db.prepare('SELECT m.*,a.login,a.employee_no AS employeeNo,a.position FROM members m LEFT JOIN employee_accounts a ON a.member=m.id ORDER BY m.changed DESC'),
       c.db.prepare('SELECT * FROM departments ORDER BY department'),
       c.db.prepare('SELECT * FROM permission_log ORDER BY at DESC LIMIT 100'),
-      c.db.prepare('SELECT h.*,a.login,m.name FROM account_history h JOIN members m ON m.id=h.member JOIN employee_accounts a ON a.member=h.member ORDER BY h.at DESC LIMIT 100')
+      //LIM_20261224 : 탈퇴 후에도 계정 이력을 유지하고 재가입 계정과 구분
+      c.db.prepare('SELECT h.*,a.login,m.name FROM account_history h LEFT JOIN members m ON m.id=h.member LEFT JOIN employee_accounts a ON a.member=h.member ORDER BY h.at DESC LIMIT 100')
     ]);
     return json({me:c.uid,history:history.results,people:people.results.map(parseMember),
       departments:departments.results.map((d:any)=>({...d,grants:JSON.parse(String(d.grants))})),
@@ -35,7 +36,8 @@ export async function POST(req:Request){
     const p=JSON.parse(raw);
     const name=typeof p.name==='string'?p.name.trim():'';
     const department=typeof p.department==='string'?p.department.trim():'';
-    if(!department||department.length>40||/[\x00-\x1F]/.test(department+name))return bad();
+    //LIM_20261224 : 계정 삭제는 수정 폼 대신 서버에 저장된 직원 정보로만 처리
+    if(p.action!=='delete'&&(!department||department.length>40||/[\x00-\x1F]/.test(department+name)))return bad();
     const at=new Date().toISOString();
     if(p.action==='request'){
       if(!name||name.length>40)return bad();
@@ -47,9 +49,35 @@ export async function POST(req:Request){
     if(c instanceof Response)return c;
     if(!c.user.admin)return denied();
     const {db,member}=c;
+    if(!Number.isSafeInteger(p.version)||p.version<0)return bad();
+    //LIM_20261224 : 관리자 권한과 대상 버전을 다시 확인한 경우에만 계정·세션·인계 요청을 함께 삭제
+    if(p.action==='delete'){
+      if(typeof p.id!=='string'||!p.id||typeof p.confirm!=='string')return bad();
+      const row=await db.prepare(`SELECT m.*,a.login FROM members m
+        LEFT JOIN employee_accounts a ON a.member=m.id WHERE m.id=?`).bind(p.id).first<any>();
+      if(!row||row.version!==p.version)return conflict();
+      if(!mayManage(member,row,row.role))return denied();
+      const identifier=row.login||row.email;
+      if(!identifier||p.confirm.trim()!==identifier)return json({error:'삭제할 계정의 아이디 또는 이메일을 정확히 입력하세요.'},400);
+      //LIM_20261224 : 이력에 기록된 이번 작업의 고유 번호로 후속 작업을 제한하고 업무 원본은 보존
+      const marker=crypto.randomUUID();
+      const guard='EXISTS(SELECT 1 FROM permission_log WHERE id=?)';
+      const [removed]=await db.batch([
+        db.prepare(`DELETE FROM members WHERE id=? AND version=? AND role=? AND role<>'admin'
+          AND id<>? AND ${stillAllowed}`).bind(row.id,row.version,row.role,c.uid,...versionOf(member)),
+        db.prepare(`INSERT INTO permission_log(id,at,actor,target,previous,current)
+          SELECT ?,?,?,?,?,? WHERE changes()=1`).bind(marker,at,c.email,'직원 삭제 · '+identifier,
+          JSON.stringify(profile(parseMember(row))),JSON.stringify({status:'deleted',grants:{}})),
+        db.prepare(`INSERT INTO account_history(id,at,member,event,actor)
+          SELECT ?,?,?,?,? WHERE ${guard}`).bind(marker,at,row.id,'계정 삭제 · '+identifier,c.email,marker),
+        db.prepare(`DELETE FROM employee_sessions WHERE member=? AND ${guard}`).bind(row.id,marker),
+        db.prepare(`DELETE FROM ownership_requests WHERE (sender=? OR recipient=?) AND ${guard}`).bind(row.id,row.id,marker),
+        db.prepare(`DELETE FROM employee_accounts WHERE member=? AND ${guard}`).bind(row.id,marker)
+      ]);
+      return removed.meta.changes===1?json({ok:true}):conflict();
+    }
     let grants;
     try{grants=cleanGrants(p.grants);}catch{return bad();}
-    if(!Number.isSafeInteger(p.version)||p.version<0)return bad();
     const dept=await db.prepare('SELECT * FROM departments WHERE department=?').bind(department).first<any>();
     const known=!!dept||Object.hasOwn(teams,department);
     let change,previous,current,target;

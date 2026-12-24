@@ -66,3 +66,13 @@ main{padding-bottom:180px}.assistant-dock{position:fixed;z-index:85;bottom:20px;
 .handoff select,.handoff input{font-size:16px;max-width:100%}
 .handoff.incoming{border-left:4px solid var(--blue);margin:14px 0 22px}
 @media(max-width:760px){.staff-tabs{flex-wrap:wrap}.staff-tabs button{white-space:nowrap;flex:1 0 auto;padding-inline:7px;font-size:14px}.staff .handoff select,.staff .handoff input{font-size:16px}}
+/* //LIM_20261224 : 직원 상세 상단의 삭제 작업과 모바일 재확인 영역 */
+.staff-person-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.staff-person-title h2{margin:0;overflow-wrap:anywhere}
+.staff-person-title .staff-stop{margin:0 0 0 auto}
+.staff-delete{margin:16px 0;padding:16px;background:#fff7f7;border:1px solid #edbcc3;border-radius:12px;overflow-wrap:anywhere}
+.staff-delete strong,.staff-delete b{color:#9e2534}
+.staff-delete label{display:block;line-height:1.6}
+.staff-delete input{display:block;width:100%;margin:6px 0 14px;font-size:16px}
+.staff-delete button.primary{background:#b32939;color:white}
+.staff-delete button.primary:disabled{background:#e9d4d7;color:#77565c;opacity:1;cursor:not-allowed}

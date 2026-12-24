@@ -1,7 +1,8 @@
 'use client';
 //LIM_20261223 : 직원별 신청·승인, 부서 기본 권한, 차단 및 이력 조회 화면
 import React,{useEffect,useState} from 'react';
-import {ShieldCheck,Search,Link2,Check,ChevronRight,LockKeyhole,RefreshCw,Users,Clock3,Building2} from 'lucide-react';
+//LIM_20261224 : 직원 계정 삭제 동작을 별도의 위험 작업으로 표시
+import {Trash2,ShieldCheck,Search,Link2,Check,ChevronRight,LockKeyhole,RefreshCw,Users,Clock3,Building2} from 'lucide-react';
 //LIM_20261223 : 사번·직급 대조, 직원 로그인 이력과 관리자 본인 확인 후 코드 발급
 //LIM_20261224 : 소유자에게만 인계 전용 탭 제공
 import {Transfer,type Handoff} from './ownership';
@@ -42,9 +43,13 @@ export function Gate({gate,refresh}:any){
   </section></div>;
 }
 function describe(x:any){
+  //LIM_20261224 : 삭제된 권한 기록에 빈 권한 목록 대신 삭제 상태 표시
+  if(x.status==='deleted')return '직원 계정 삭제';
   return [x.name,x.department,statusName(x.status),roleName(x.role),...menus.filter(([k])=>x.grants[k]!==undefined).map(([k,n])=>n+' '+levels[x.grants[k]])].filter(Boolean).join(' · ')||'기본 설정';
 }
 export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()=>Promise<void>}){
+ //LIM_20261224 : 삭제 확인은 수정 중인 이름과 분리해 저장된 계정으로만 진행
+ const [deleteText,setDeleteText]=useState<string|null>(null);
  const [reset,setReset]=useState(''),[verify,setVerify]=useState(false);
  const [data,setData]=useState<any>(null),[draft,setDraft]=useState<any>(null),[tab,setTab]=useState('member');
  //LIM_20261223 : 휴대폰 내장 브라우저에서도 동일하게 확인할 수 있도록 화면 내 재확인 사용
@@ -63,13 +68,28 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  const shown=people.filter(m=>(filter==='all'||filter===m.status)&&[m.email,m.name,m.department,m.employeeNo||'',m.login||''].some(v=>v.toLowerCase().includes(q.toLowerCase())))
   .sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending'));
  const member=tab==='member';
- const locked=member&&draft&&!mayManage(me,draft,draft.role);
+ const selected=member&&draft?people.find(m=>m.id===draft.id):null;
+ const identifier=selected?.login||selected?.email;
+ const locked=member&&draft&&!mayManage(me,selected,selected?.role);
  const full=member&&['admin','manager'].includes(draft?.role);
  const preset=member?dept(draft?.department)?.grants||{}:{};
  const access=effective({...draft,status:'active'},preset).permissions;
- function choose(x:any){setReset('');setVerify(false);setConfirm(null);setDraft(x);if(x&&window.innerWidth<1080)requestAnimationFrame(()=>document.querySelector('.staff-detail')?.scrollIntoView({block:'start'}));setError('');setNotice('');}
+ function choose(x:any){setDeleteText(null);setReset('');setVerify(false);setConfirm(null);setDraft(x);if(x&&window.innerWidth<1080)requestAnimationFrame(()=>document.querySelector('.staff-detail')?.scrollIntoView({block:'start'}));setError('');setNotice('');}
  function patch(values:any){setReset('');setVerify(false);setConfirm(null);setDraft({...draft,...values});setNotice('');}
  function changeTab(t:string){setTab(t);choose(null);setFilter('all');setQ('');void load();}
+ //LIM_20261224 : 입력한 식별자와 선택한 직원 버전을 대조한 후 목록과 인계 상태 갱신
+ async function deleteEmployee(){
+   if(busy||locked||!identifier||deleteText===null||deleteText.trim()!==identifier)return;
+   setBusy(true);setError('');setNotice('');
+   try{
+     await call({action:'delete',id:selected.id,version:selected.version,confirm:deleteText.trim()});
+     choose(null);
+     setNotice(identifier+' 계정을 삭제했습니다. 기존 업무 기록은 유지됩니다.');
+     document.querySelector('.staff-tools')?.scrollIntoView({block:'center'});
+     await load();
+     await refresh();
+   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
  async function issue(){
    setBusy(true);setError('');
    try{
@@ -104,7 +124,7 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  {data.logs.map((l:any)=><details key={l.id}><summary><b>{l.target}</b> · {l.actor} · {new Date(l.at).toLocaleString('ko-KR')}</summary><p>변경 전　{describe(l.previous)}</p><p>변경 후　{describe(l.current)}</p></details>)}</section>}
  {data&&tab==='accounts'&&<section className="panel staff-history"><h2>직원 계정 이력 · 최근 100건</h2>
  {!data.history.length&&<p>아직 계정 이력이 없습니다.</p>}
- {data.history.map((h:any)=><div className="account-record" key={h.id}><strong>{h.name} ({h.login})</strong><span>{h.event}</span><small>{h.actor} · {new Date(h.at).toLocaleString('ko-KR')}</small></div>)}</section>}
+ {data.history.map((h:any)=><div className="account-record" key={h.id}><strong>{h.login?h.name+' ('+h.login+')':h.name||'삭제된 직원'}</strong><span>{h.event}</span><small>{h.actor} · {new Date(h.at).toLocaleString('ko-KR')}</small></div>)}</section>}
  {/* //LIM_20261224 : 직원 권한 편집과 소유권 인계를 서로 다른 화면으로 구분 */}
  {tab==='ownership'&&me?.role==='admin'&&<Transfer key={handoff?.requestId||'offer'} me={me} people={people} handoff={handoff} refresh={refresh}/>}
  {data&&(member||tab==='department')&&<div className="staff-layout"><section className="panel staff-list">
@@ -123,12 +143,28 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  {!draft?<div className="staff-empty"><ShieldCheck size={37}/><h2>{member?'직원을 선택하세요':'부서를 선택하세요'}</h2>
  <p>{member?'직원이 회원가입하면 승인 대기 목록에 표시됩니다. 사번과 회사 이메일을 사내 명부에서 확인한 뒤 권한을 지정하세요.':'부서별로 메뉴 접근 범위를 지정할 수 있습니다. 직원에게 별도로 지정한 권한이 우선합니다.'}</p>
  {member&&<button className="secondary" onClick={()=>setFilter('pending')}>승인 대기 {pending}명 보기</button>}</div>:<>
- <h2>{member?draft.name||(draft.role==='admin'?'소유자':draft.email):draft.adding?'새 부서':draft.department}</h2>
+ {/* //LIM_20261224 : 저장된 직원 정보로 삭제 대상을 확인하고 차단과 영구 삭제를 명확히 구분 */}
+ <div className="staff-person-title">
+ <h2>{member?(deleteText===null?draft.name:selected?.name)||(draft.role==='admin'?'소유자':draft.email):draft.adding?'새 부서':draft.department}</h2>
+ {member&&!locked&&identifier&&deleteText===null&&<button type="button" className="secondary staff-stop" disabled={busy}
+ onClick={()=>{setReset('');setVerify(false);setConfirm(null);setError('');setNotice('');setDeleteText('');}}>
+ <Trash2 size={16}/>직원 삭제</button>}
+ </div>
+ {member&&!locked&&deleteText!==null&&<section className="staff-delete" aria-label="직원 삭제 확인">
+ <strong>{selected.name||identifier} 계정을 영구 삭제할까요?</strong>
+ <p>모든 기기에서 접근이 중단되고 진행 중인 관리자 인계 요청도 취소됩니다. 업무 기록과 이력은 남습니다. 계정은 복구할 수 없으며 다시 사용하려면 가입과 승인이 필요합니다.</p>
+ <label>{selected.login?'아이디':'이메일'} <b>{identifier}</b> 입력
+ <input autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} value={deleteText} onChange={e=>setDeleteText(e.target.value)}/></label>
+ {error&&<p role="alert">{error}</p>}
+ <div className="staff-save">
+ <button className="secondary" disabled={busy} onClick={()=>{setDeleteText(null);setError('');}}>취소</button>
+ <button className="primary" disabled={busy||deleteText.trim()!==identifier} onClick={deleteEmployee}><Trash2 size={16}/>{busy?'삭제 중…':'영구 삭제'}</button>
+ </div></section>}
  {member&&<p>{draft.email} · {statusName(draft.status)}</p>}
  {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo} · {draft.position}</strong>
  {draft.status==='pending'&&<p className="staff-note">신청자가 직접 입력한 정보입니다. 이메일 소유 여부는 자동으로 확인되지 않습니다. 승인 전 사번과 연락처를 사내 명부와 대조하세요.</p>}</>}
  {locked&&<p className="staff-note"><LockKeyhole size={14}/> 본인과 소유자 권한은 변경할 수 없습니다. 다른 관리자 권한은 소유자가 관리합니다.</p>}
- <fieldset disabled={!!locked||busy}>
+ <fieldset disabled={!!locked||busy||deleteText!==null}>
  {member?<div className="staff-fields">
  <label>직원 이름<input value={draft.name} maxLength={40} onChange={e=>patch({name:e.target.value})}/></label>
  <label>부서<select value={draft.department} onChange={e=>patch({department:e.target.value})}>
@@ -152,14 +188,14 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  {member&&draft.status!=='blocked'&&<button className="secondary staff-stop" onClick={()=>save('blocked')}>{draft.status==='pending'?'가입 거절':'접근 차단'}</button>}
  <button className="primary" disabled={!draft.department.trim()||(member&&!draft.name.trim())||(!member&&draft.adding&&departments.includes(draft.department.trim()))} onClick={()=>save('active')}><Check size={16}/>{busy?'저장 중…':!member?'부서 권한 저장':draft.status==='pending'?'승인 및 저장':draft.status==='blocked'?'차단 해제 및 저장':'권한 저장'}</button>
  </div>}</fieldset>
- {member&&draft.login&&!locked&&draft.status==='active'&&<div className="reset-panel">
+ {member&&draft.login&&!locked&&deleteText===null&&draft.status==='active'&&<div className="reset-panel">
  {reset?<><strong>일회용 재설정 코드</strong><code>{reset}</code>
  <p>15분 안에 본인에게만 전달하세요. 비밀번호 찾기 화면에서 한 번 사용하면 모든 기기에서 로그아웃됩니다.</p>
  <button className="secondary" onClick={()=>setReset('')}>코드 닫기</button></>:verify?<><p>{draft.login} 직원의 신원을 확인했나요? 이전 재설정 코드는 만료됩니다.</p>
  <button className="secondary" onClick={()=>setVerify(false)}>취소</button> <button className="primary" disabled={busy} onClick={issue}>본인 확인 후 발급</button></>:
  <button className="secondary" onClick={()=>setVerify(true)}><LockKeyhole size={15}/>비밀번호 재설정 코드 발급</button>}
  </div>}
- {error&&<p role="alert">{error}</p>}
+ {error&&deleteText===null&&<p role="alert">{error}</p>}
  </>}
  </section></div>}
  </div>;
