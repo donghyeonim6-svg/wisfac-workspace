@@ -193,7 +193,33 @@ try{
  assert(!(await deptList()).includes('생산팀'));
  assert(!(await work()).state.teamNames.includes('생산팀'));
  console.log('PASS department creation, duplicate prevention, rename, reassignment, archive, default deletion, persistence');
- const offer={action:'offer',id:worker.id,sender:people.me,senderVersion:0,version:1,confirm:base.login,password:ownerPass};
+ //LIM_20261224 : 소유자 본인 정보만 수정하고 권한·세션·인계와 다른 직원 정보가 유지되는지 확인
+ const ownerBefore=await find(lead.login);
+ const updateOwner={action:'ownerProfile',id:ownerBefore.id,version:ownerBefore.version,
+   name:'테스트 소유자',department:'CS팀',deptVersion:(await deptRow('CS팀')).version,position:'대표이사'};
+ await call('staff',updateOwner,staff,403);
+ await call('staff',updateOwner,mgr.session,403);
+ await call('staff',{...updateOwner,id:mgr.row.id},mgr.session,403);
+ await call('staff',{...updateOwner,id:worker.id},admin,403);
+ await call('staff',{...updateOwner,name:' '},admin,400);
+ await call('staff',{...updateOwner,position:''},admin,400);
+ await call('staff',{...updateOwner,department:'미등록'},admin,409);
+ await call('staff',{...updateOwner,deptVersion:updateOwner.deptVersion+1},admin,409);
+ await call('staff',{...updateOwner,department:retired},admin,400);
+ assert.deepEqual(await find(lead.login),ownerBefore);
+ await call('staff',{...updateOwner,role:'viewer',grants:{tasks:0},status:'blocked'},admin);
+ await call('staff',{...updateOwner,name:'이전 화면'},admin,409);
+ const ownerNow=await find(lead.login);
+ assert.deepEqual(ownerNow,{...ownerBefore,name:updateOwner.name,department:updateOwner.department,position:updateOwner.position,
+   changed:ownerNow.changed,version:ownerBefore.version+1});
+ assert.equal((await find(base.login)).position,base.position);
+ const synced=await call('workspace',null,admin);
+ assert(synced.user.owner&&synced.ownerId===ownerNow.id&&synced.user.name.includes(updateOwner.name));
+ assert(synced.state.roster['CS팀'].includes(updateOwner.name));
+ await call('staff',del(ownerNow),admin,403);
+ await call('staff',{...ownerNow,action:'member',role:'viewer',deptVersion:updateOwner.deptVersion},admin,403);
+ console.log('PASS owner profile, staff position, directory, protected role and stale edits');
+ const offer={action:'offer',id:worker.id,sender:people.me,senderVersion:ownerNow.version,version:1,confirm:base.login,password:ownerPass};
  await call('ownership',offer,staff,403);
  await call('ownership',offer,admin);
  const {requestId}=(await call('workspace',null,staff)).handoff;

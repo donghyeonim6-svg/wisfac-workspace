@@ -67,7 +67,8 @@ export default function Workspace(){
        }
        throw Error(d.error);
      }
-     const fingerprint=JSON.stringify(d.user);
+     //LIM_20261224 : 소유자 이름 수정 후 관리자 화면을 유지하되 계정·권한 변경 시에는 기존대로 초기화
+     const fingerprint=JSON.stringify(d.ownerId?{...d.user,name:undefined,ownerId:d.ownerId}:d.user);
      const changed=accessRef.current!==fingerprint;
      if(changed&&accessRef.current)resetAccess();
      accessRef.current=fingerprint;

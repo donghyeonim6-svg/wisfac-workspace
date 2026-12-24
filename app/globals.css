@@ -37,6 +37,10 @@ main{padding-bottom:180px}.assistant-dock{position:fixed;z-index:85;bottom:20px;
 .staff-filters{gap:2px;margin:10px 0}.staff-filters button{font-size:13px;padding:7px 9px}
 .staff-filters [aria-pressed=true]{color:#1945d5;background:#eaf0ff}
 .staff-person{display:flex;width:100%;text-align:left;justify-content:space-between;align-items:center;gap:8px;padding:14px 10px;border-top:1px solid var(--staff-border);font-size:15px}
+/* //LIM_20261224 : 긴 이름이나 직급도 직원 목록 너비 안에서 줄바꿈 */
+.staff-person>span{min-width:0;overflow-wrap:anywhere}
+.staff-person .staff-rank{font-size:14px;font-weight:500;color:#495f7e}
+.staff-fields+.staff-save{margin-top:14px}
 .staff-person small{display:block;font-size:13px;margin-top:3px;color:#64748b}.staff-person:hover{background:#f6f8fe}
 .staff-person[aria-pressed=true]{background:#f0f5ff;box-shadow:inset 3px 0 var(--blue)}
 .staff-person em{font-style:normal;padding:4px 7px;border-radius:7px;font-size:12px;font-weight:bold;white-space:nowrap}

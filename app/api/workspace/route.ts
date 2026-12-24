@@ -36,7 +36,8 @@ export async function GET(req:Request){
   try{
     const c=await context(req);
     if(c instanceof Response)return c;
-    return json({state:visible(c.state,c),revision:c.revision,user:c.user,handoff:await handoffFor(c.db,c.uid)});
+    //LIM_20261224 : 소유자의 이름이 바뀌어도 같은 계정인지 구분할 수 있도록 본인 식별자를 전달
+    return json({state:visible(c.state,c),revision:c.revision,user:c.user,ownerId:c.user.owner?c.uid:undefined,handoff:await handoffFor(c.db,c.uid)});
   }catch{return unavailable();}
 }
 export async function POST(req:Request){

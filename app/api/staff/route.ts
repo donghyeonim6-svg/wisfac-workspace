@@ -63,6 +63,28 @@ export async function POST(req:Request){
     if(!c.user.admin)return denied();
     const {db,member}=c;
     if(!Number.isSafeInteger(p.version)||p.version<0)return bad();
+    //LIM_20261224 : 소유자 본인의 이름·부서·직급만 수정하고 역할·상태·권한은 변경하지 않음
+    if(p.action==='ownerProfile'){
+      if(member.role!=='admin'||p.id!==c.uid)return denied();
+      const position=typeof p.position==='string'?p.position.trim():'';
+      if(!name||name.length>40||!position||position.length>40||/[\x00-\x1F\x7F]/.test(name+department+position))
+        return json({error:'이름과 직급은 각각 1~40자로 입력하세요.'},400);
+      if(member.version!==p.version||!Number.isSafeInteger(p.deptVersion))return conflict();
+      const prior=await db.prepare('SELECT position FROM employee_accounts WHERE member=?').bind(c.uid).first();
+      if(!prior)return conflict();
+      const [changed]=await db.batch([
+        db.prepare(`UPDATE members SET name=?,department=?,changed=?,version=version+1
+          WHERE id=? AND role='admin' AND ${stillAllowed}
+          AND EXISTS(SELECT 1 FROM departments WHERE department=? AND version=?)`)
+          .bind(name,department,at,c.uid,...versionOf(member),department,p.deptVersion),
+        db.prepare('UPDATE employee_accounts SET position=? WHERE member=? AND changes()=1').bind(position,c.uid),
+        db.prepare(`INSERT INTO permission_log(id,at,actor,target,previous,current)
+          SELECT ?,?,?,?,?,? WHERE changes()=1`).bind(crypto.randomUUID(),at,c.email,member.email,
+            JSON.stringify({name:member.name,department:member.department,position:prior.position,grants:{}}),
+            JSON.stringify({name,department,position,grants:{}}))
+      ]);
+      return changed.meta.changes?json({ok:true}):conflict();
+    }
     //LIM_20261224 : 진급 시 선택한 직원의 직급만 변경하고 기존 권한과 로그인 상태 유지
     if(p.action==='updatePosition'){
       const position=typeof p.position==='string'?p.position.trim():'';

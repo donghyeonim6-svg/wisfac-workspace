@@ -46,7 +46,8 @@ export function Gate({gate,refresh}:any){
 }
 function describe(x:any){
   //LIM_20261224 : 직원 직급 변경 전후를 기존 이력에 표시
-  if(x.position)return '직급 · '+x.position;
+  //LIM_20261224 : 소유자 정보 변경 이력에는 이름과 소속도 함께 표시
+  if(x.position)return [x.name,x.department,'직급',x.position].filter(Boolean).join(' · ');
   //LIM_20261224 : 삭제된 권한 기록에 빈 권한 목록 대신 삭제 상태 표시
   //LIM_20261224 : 부서 삭제 결과에 직원 이동 수와 새 소속을 표시
   if(x.status==='departmentDeleted')return '부서 삭제'+(x.count?' · '+x.count+'명 → '+x.moveTo:'');
@@ -85,6 +86,8 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  const member=tab==='member';
  const selected=member&&draft?people.find(m=>m.id===draft.id):null;
  const identifier=selected?.login||selected?.email;
+ //LIM_20261224 : 본인 정보 편집은 계정 삭제·권한 변경 잠금과 독립적으로 허용
+ const ownerProfile=me?.role==='admin'&&selected?.id===me.id;
  const locked=member&&draft&&!mayManage(me,selected,selected?.role);
  const full=member&&['admin','manager'].includes(draft?.role);
  const preset=member?dept(draft?.department)?.grants||{}:{};
@@ -115,6 +118,18 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
      setData({...data,people:people.map(m=>m.id===selected.id?{...m,...saved}:m)});
      setDraft({...draft,...saved});setPosition(saved.position);
      setNotice(selected.name+' · 직급 변경 완료 · '+selected.position+' → '+saved.position);
+   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ //LIM_20261224 : 소유자 본인의 이름과 부서, 직급만 한 번에 저장하고 직원 목록과 담당자 명부 갱신
+ async function saveOwnerProfile(){
+   if(!ownerProfile||busy||!position.trim()||!draft.name.trim()||!departments.includes(draft.department))return;
+   setBusy(true);setError('');setNotice('');
+   try{
+     await call({action:'ownerProfile',id:selected.id,version:selected.version,name:draft.name.trim(),
+       department:draft.department,deptVersion:dept(draft.department).version,position:position.trim()});
+     choose(null);setNotice('내 정보를 저장했습니다.');
+     document.querySelector('.staff-tools')?.scrollIntoView({block:'center'});
+     await load();await refresh();
    }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  async function issue(){
@@ -175,7 +190,8 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  <div className="staff-find"><Search size={17}/><input aria-label="직원 검색" placeholder="이름, 아이디, 사번 검색" value={q} onChange={e=>setQ(e.target.value)}/></div>
  <div className="staff-filters">{[['all','전체'],['pending','대기'],['active','사용 중'],['blocked','차단']].map(([k,n])=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)}>{n}</button>)}</div>
  {shown.map(m=><button className="staff-person" disabled={busy} key={m.id} aria-pressed={draft?.id===m.id} onClick={()=>choose(m)}>
- <span><b>{m.name||(m.role==='admin'?'소유자':m.email)}{me.id===m.id?' (나)':''}</b><small>{m.login?m.login+' · '+m.employeeNo:m.email}</small><small>{retiredTeam(m.department)?'부서 재지정 필요':m.department||'전체 부서'} · {roleName(m.role)}</small></span>
+ {/* //LIM_20261224 : 직원 목록에서 이름 바로 옆에 현재 직급 표시 */}
+ <span><b>{m.name||(m.role==='admin'?'소유자':m.email)}{m.position&&<span className="staff-rank"> {m.position}</span>}{me.id===m.id?' (나)':''}</b><small>{m.login?m.login+' · '+m.employeeNo:m.email}</small><small>{retiredTeam(m.department)?'부서 재지정 필요':m.department||'전체 부서'} · {roleName(m.role)}</small></span>
  <em className={m.status}>{statusName(m.status)}</em></button>)}
  {!shown.length&&<p>조건에 맞는 직원이 없습니다.</p>}</>:<>
  <h2>부서 {departments.length}개</h2>
@@ -223,23 +239,30 @@ export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()
  </div></section>}
  {member&&<p>{draft.email} · {statusName(draft.status)}</p>}
  {/* //LIM_20261224 : 직원 권한 화면에서 선택한 직원의 직급만 직접 입력해 저장 */}
- {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo}{(locked||deleteText!==null)&&' · '+draft.position}</strong>
+ {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo}{!ownerProfile&&(locked||deleteText!==null)&&' · '+draft.position}</strong>
  {!locked&&deleteText===null&&<form className="staff-position" onSubmit={e=>{e.preventDefault();void savePosition();}}>
  <label>직급<input required maxLength={40} disabled={busy} value={position} onChange={e=>setPosition(e.target.value)}/></label>
  <button className="secondary" disabled={busy||!position.trim()||position.trim()===selected.position}>직급 저장</button></form>}
  {draft.status==='pending'&&<p className="staff-note">신청자가 직접 입력한 정보입니다. 이메일 소유 여부는 자동으로 확인되지 않습니다. 승인 전 사번과 연락처를 사내 명부와 대조하세요.</p>}</>}
- {locked&&<p className="staff-note"><LockKeyhole size={14}/> 본인과 소유자 권한은 변경할 수 없습니다. 다른 관리자 권한은 소유자가 관리합니다.</p>}
- <fieldset disabled={!!locked||busy||deleteText!==null}>
+ {/* //LIM_20261224 : 소유자인 본인에게만 역할 대신 직급 입력과 내 정보 저장 제공 */}
+ {locked&&!ownerProfile&&<p className="staff-note"><LockKeyhole size={14}/> 본인과 소유자 권한은 변경할 수 없습니다. 다른 관리자 권한은 소유자가 관리합니다.</p>}
+ <fieldset disabled={(!!locked&&!ownerProfile)||busy||deleteText!==null}>
  {member?<div className="staff-fields">
  <label>직원 이름<input value={draft.name} maxLength={40} onChange={e=>patch({name:e.target.value})}/></label>
  <label>부서<select value={draft.department} onChange={e=>patch({department:e.target.value})}>
  {needsDepartment?<option value={draft.department} disabled>새 부서 선택</option>:!departments.includes(draft.department)&&<option value={draft.department}>{draft.department||'전체 부서'}{!locked?' (미등록)':''}</option>}
  {departments.map(d=><option key={d}>{d}</option>)}</select></label>
+ {ownerProfile?<label>직급<input value={position} maxLength={40} onChange={e=>{setPosition(e.target.value);setNotice('');}}/></label>:
  <label>역할<select value={draft.role} onChange={e=>patch({role:e.target.value,grants:e.target.value==='viewer'?Object.fromEntries(Object.entries(draft.grants).map(([k,v])=>[k,Math.min(1,Number(v))])):draft.grants})}>
- {['viewer','editor',...(me.role==='admin'||full?['manager']:[]),...(draft.role==='admin'?['admin']:[])].map(r=><option value={r} key={r}>{roleName(r)}</option>)}</select></label>
+ {['viewer','editor',...(me.role==='admin'||full?['manager']:[]),...(draft.role==='admin'?['admin']:[])].map(r=><option value={r} key={r}>{roleName(r)}</option>)}</select></label>}
  </div>:<label>부서명<input value={draft.department} maxLength={40} onChange={e=>patch({department:e.target.value})}/></label>}
  {!member&&duplicateDepartment&&<p role="alert">같은 이름의 부서가 있습니다.</p>}
  {needsDepartment&&<p className="staff-note">{member?'기존 권한은 유지됩니다. 새 소속을 선택한 후 저장하세요.':'생산팀 또는 CS팀을 사용하세요.'}</p>}
+ {ownerProfile&&<div className="staff-save"><button className="primary" disabled={!draft.name.trim()||!position.trim()||!departments.includes(draft.department)||
+   (draft.name.trim()===selected.name&&draft.department===selected.department&&position.trim()===selected.position)}
+   onClick={saveOwnerProfile}><Check size={16}/>{busy?'저장 중…':'내 정보 저장'}</button></div>}
+ </fieldset>
+ <fieldset disabled={!!locked||busy||deleteText!==null}>
  <p>{full?'모든 업무와 직원 권한을 관리할 수 있습니다.':member?draft.role==='viewer'?'열람자는 부서 기본 권한이 높아도 조회까지만 가능합니다.':'부서 기본값 대신 개인별 권한을 선택할 수 있습니다.':'업무 기록과 변경 이력은 기본적으로 숨겨집니다. 업무 기록 이용 시 장비 관리 조회 권한도 필요합니다.'}</p>
  <div className="staff-row staff-label"><span>메뉴</span><span>{member?'개별 설정':'부서 설정'}</span><span>{member?'적용 권한':'기본 권한'}</span></div>
  {menus.map(([k,n,max]:any)=><div className="staff-row" key={k}><b>{n}</b>
