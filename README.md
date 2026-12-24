@@ -2,6 +2,15 @@
 
 웹과 API를 같은 Render Web Service에서 실행하는 독립 시험 버전입니다. GitHub 비공개 저장소의 main 브랜치에 새 커밋이 올라가면 Render가 빌드와 테스트를 실행하고 성공한 버전을 배포합니다. 기존 ChatGPT Sites의 계정, 데이터, 주소, 첨부는 자동 이전되지 않습니다. 이 저장소의 부서 명부에는 개발용 가명이 들어 있습니다.
 
+<!-- //LIM_20261224 : 실제 시험 서버와 공동 개발자 초대 및 배포 확인 경로 추가 -->
+## 연결된 WISFAC 시험 서버
+
+- [로그인](https://wisfac-workspace.onrender.com/) · [직원 가입](https://wisfac-workspace.onrender.com/#join) · [첫 소유자 등록](https://wisfac-workspace.onrender.com/#setup)
+- 첫 소유자는 [Render 환경 변수](https://dashboard.render.com/web/srv-dcmaldp42hec73dumlbg/env)에서 `WISFAC_SETUP_KEY` 행의 **Copy value**를 눌러 등록 화면의 초기화 키 칸에 붙여 넣습니다. 키를 다른 사람에게 보내거나 저장소에 올리지 마세요.
+- 저장소 소유자가 [Collaborators](https://github.com/donghyeonim6-svg/wisfac-workspace/settings/access)에서 **Add people**로 개발자의 GitHub 사용자명을 초대합니다. 이 권한은 앱 직원 권한과 별개입니다.
+- 변경 후 [Render 배포 이력](https://dashboard.render.com/web/srv-dcmaldp42hec73dumlbg)의 최신 **Live** 커밋이 GitHub main의 최신 커밋과 일치하는지 확인합니다. [상태 확인](https://wisfac-workspace.onrender.com/healthz) 응답만으로는 새 버전 적용 여부를 알 수 없습니다.
+- 현재 무료 웹 서비스 1개를 사용합니다. `render.yaml` 변경도 자동 반영되므로 플랜, 추가 서비스, 디스크 항목을 검토한 뒤 병합하세요. 아래 2절은 다른 시험 환경을 새로 만들 때만 필요합니다.
+
 ## 1. 내 PC에서 실행
 
 Node.js 24와 npm 환경에서 저장소 폴더를 열고 아래 명령을 차례로 실행합니다. Windows PowerShell에서 npm 실행이 제한되면 npm.cmd를 사용합니다.
