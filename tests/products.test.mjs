@@ -1,0 +1,18 @@
+//LIM_20261126 : QR 제품 식별·CRUD·위치 조회·보관 복구의 업무 규칙 검증
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {initialState,applyCommand,interpret} from '../lib/domain.mjs';
+import {findByQr,qrIdentity,searchProducts} from '../lib/products.mjs';
+const run=(s,type,payload,requestId=crypto.randomUUID())=>applyCommand(s,{type,payload,requestId},'검증 담당자').state;
+const product={name:'광학 센서',code:'WF-QR-100',company:'위스팩',location:'세종1클린룸',shelf:'A-03',qty:5,min:2,kind:'부품',condition:'신품',serial:'SN-100',qrValue:'https://example.com/product?code=WF-QR-100',note:'QR 등록 검증'};
+test('원문·URL code·JSON 관리번호로 동일 제품을 조회한다',()=>{for(const q of ['WF-PT-001','https://example.com/?code=WF-PT-001','{"code":"WF-PT-001"}'])assert.equal(findByQr(initialState().inventory,q)[0].id,'part-1');});
+test('잘못된 QR과 길이 초과 QR은 거절한다',()=>{for(const q of ['',null,'{"code":123}','{invalid','x'.repeat(1025)])assert.throws(()=>qrIdentity(q));});
+test('외부 QR URL은 데이터로만 취급한다',()=>{const raw='https://example.com/unregistered';assert.equal(qrIdentity(raw),raw);assert.equal(findByQr(initialState().inventory,raw).length,0);});
+test('제품 등록은 QR·수량·상세 위치와 감사 이력을 보존한다',()=>{const s=run(initialState(),'product.create',product);const x=findByQr(s.inventory,product.qrValue)[0];assert.equal(x.shelf,'A-03');assert.equal(x.qty,5);assert.equal(s.audit[0].target,x.id);assert.equal(s.audit[0].before,null);});
+test('중복 등록과 다른 제품의 QR 도용을 차단한다',()=>{const s=run(initialState(),'product.create',product);assert.throws(()=>run(s,'product.create',product));assert.throws(()=>run(s,'product.create',{...product,code:'OTHER',name:'다른 제품'}));});
+test('제품 수정은 이전 값을 남기고 기존 ID를 유지한다',()=>{let s=run(initialState(),'product.create',product);const old=s.inventory[0];s=run(s,'product.update',{...old,location:'신동 클린룸',shelf:'B-02',qty:8});assert.equal(s.inventory[0].id,old.id);assert.equal(s.audit[0].before.qty,5);assert.equal(s.audit[0].after.qty,8);assert.match(interpret('광학 센서 어디에 있는지 찾아줘',s).answer,/B-02/);});
+test('음성 문장의 띄어쓰기와 부분 품명 및 복수 위치를 검색한다',()=>{const s=initialState();s.inventory.push({...s.inventory[0],id:'second',location:'세종2클린룸',qty:2});assert.equal(searchProducts(s.inventory,'진공센서 어디에 있는지 찾아줘').length,2);assert.equal(searchProducts(s.inventory,'센서 위치 찾아줘').length,2);assert.equal(interpret('진공 센서는 어디 있어',s).products.length,2);assert.equal(interpret('등록안된품 어디야',s).products.length,0);});
+test('삭제는 목록에서 제외하고 보관함과 감사 이력을 남기며 복구된다',()=>{let s=run(initialState(),'product.delete',{id:'part-1',reason:'오등록 정리'});assert.equal(findByQr(s.inventory,'WF-PT-001').length,0);assert.equal(s.archivedInventory[0].qty,24);assert.equal(s.audit[0].before.qty,24);s=run(s,'product.restore',{id:'part-1'});assert.equal(findByQr(s.inventory,'WF-PT-001')[0].qty,24);assert.equal(s.archivedInventory.length,0);});
+test('삭제 사유 없는 요청, 없는 대상, 잘못된 수량을 차단한다',()=>{assert.throws(()=>run(initialState(),'product.delete',{id:'part-1'}));assert.throws(()=>run(initialState(),'product.update',{...product,id:'missing'}));for(const qty of [-1,0.5,'',Infinity])assert.throws(()=>run(initialState(),'product.create',{...product,qty}));});
+test('동일 요청은 제품을 두 번 등록하지 않는다',()=>{const c={type:'product.create',payload:product,requestId:'repeat-product'};const s=applyCommand(initialState(),c,'tester').state;const r=applyCommand(s,c,'tester');assert.equal(r.duplicate,true);assert.equal(findByQr(r.state.inventory,product.code).length,1);});
+test('삭제 보관된 제품의 중복 복구를 차단한다',()=>{let s=run(initialState(),'product.delete',{id:'part-1',reason:'정리'});s=run(s,'product.create',{...initialState().inventory[0]});assert.throws(()=>run(s,'product.restore',{id:'part-1'}));});

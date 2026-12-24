@@ -1,0 +1,20 @@
+/* //LIM_20261223 : 업무 이력과 거래 문서의 반응형 조회·검토 화면 */
+.records{font-size:14px;line-height:1.55;overflow-wrap:anywhere;color:#243857}
+.records h2{font-size:19px;letter-spacing:-.6px;margin:0}.records p{margin:8px 0}.records .rec-sub,.records small{display:block;font-size:13px;color:#62718a}
+.rec-inbox,.trade-box{padding:21px;margin:16px 0}.trade-box{margin-top:0}
+.rec-tools,.rec-filters,.rec-head,.rec-doc{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rec-tools input{flex:1;min-width:180px}.rec-tools select{max-width:100%}.rec-tools>.primary{margin-left:auto}
+.rec-filters{gap:6px;border-bottom:1px solid #e3e9f2;margin:8px 0 16px}.rec-filters button{font-size:14px;padding:11px;font-weight:600;border-bottom:2px solid transparent;color:#62718a}
+.rec-filters [aria-pressed=true]{color:#204be4;border-bottom-color:#204be4}.rec-filters b{margin-left:4px}
+.records input,.records textarea,.records select{border:1px solid #dce3ef;border-radius:9px;padding:10px 12px;font:inherit;min-width:0;background:#fff;color:#243857}.records textarea{resize:vertical}
+.rec-empty{padding:46px 10px;text-align:center;color:#657892}.rec-empty svg{margin:0 auto 15px;color:#204be4}
+.rec-item{display:grid;gap:16px;width:100%;padding:18px 5px;grid-template-columns:92px minmax(0,1fr) auto;text-align:left;border-bottom:1px solid #e5eaf1;align-items:center}
+.rec-item:hover{background:#f6f9ff}.rec-item strong{display:block;font-size:16px;margin:4px 0}.rec-item small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+.rec-item>span{min-width:0}.rec-doc{justify-content:space-between;border-top:1px solid #edf0f8;padding:14px 0}
+.rec-doc a,.rec-modal a{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.rec-modal.modal{max-width:760px;padding:23px;display:grid;gap:16px}.rec-modal>*{min-width:0}.rec-modal label{font-size:14px;display:grid;gap:5px;font-weight:600;min-width:0}
+.rec-modal label>*{width:100%;font-weight:400}.rec-modal ol{padding-left:19px;margin:0}.rec-modal li{margin-top:5px}.rec-modal summary{color:#204be4;cursor:pointer;font-weight:600}
+.rec-modal pre,.rec-modal code{white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;max-height:270px;padding:12px;font-size:14px;display:block;background:#f5f7fa;user-select:all}
+.rec-modal pre{user-select:text}.rec-head{justify-content:space-between}.rec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.rec-full{grid-column:1/-1}
+.rec-info,.records [role=alert]{background:#eef4ff;color:#194eaa;padding:13px 15px;border-radius:9px;font-size:14px}.records [role=alert]{background:#fff0ed;color:#b72930}
+@media(max-width:650px){.rec-inbox,.trade-box{padding:13px}.rec-item{grid-template-columns:72px minmax(0,1fr);gap:5px}.rec-item>small{grid-column:2}.rec-filters{gap:2px}.rec-filters button{font-size:13px;padding:9px 5px}.rec-tools{gap:7px}.rec-tools input{flex:1 1 100%}.rec-tools .secondary,.rec-tools .primary{font-size:13px;padding:9px 10px}.rec-grid{grid-template-columns:1fr}.rec-modal.modal{padding:16px}.records input,.records textarea,.records select{font-size:16px}}

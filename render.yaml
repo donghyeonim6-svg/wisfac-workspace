@@ -1,0 +1,21 @@
+# //LIM_20261224 : 단일 무료 웹 서비스에서 main 변경 시 검증하고 자동 배포
+services:
+  - type: web
+    name: wisfac-workspace
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm ci --include=dev && npm run check && npm test && npm run build && npm run test:api
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.3"
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: WISFAC_SETUP_KEY
+        generateValue: true

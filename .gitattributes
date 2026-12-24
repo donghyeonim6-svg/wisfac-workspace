@@ -1,0 +1,5 @@
+# //LIM_20261224 : DB 변경 파일과 QR 검증 원본을 운영체제와 무관하게 보존
+* text=auto eol=lf
+*.rgba binary
+*.png binary
+*.ico binary

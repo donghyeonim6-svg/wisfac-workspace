@@ -1,0 +1,166 @@
+'use client';
+//LIM_20261223 : 직원별 신청·승인, 부서 기본 권한, 차단 및 이력 조회 화면
+import React,{useEffect,useState} from 'react';
+import {ShieldCheck,Search,Link2,Check,ChevronRight,LockKeyhole,RefreshCw,Users,Clock3,Building2} from 'lucide-react';
+//LIM_20261223 : 사번·직급 대조, 직원 로그인 이력과 관리자 본인 확인 후 코드 발급
+//LIM_20261224 : 소유자에게만 인계 전용 탭 제공
+import {Transfer,type Handoff} from './ownership';
+import {accountAction} from './accounts';
+import {teams} from '../lib/domain.mjs';
+import {menus,defaults,levels,roles,statuses,effective,mayManage} from '../lib/access.mjs';
+const roleName=(key:string)=>(roles as any)[key];
+const statusName=(key:string)=>(statuses as any)[key];
+const names=Object.keys(teams);
+async function call(data?:any){
+  const res=await fetch('/api/staff',data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
+  const body:any=await res.json();
+  if(!res.ok)throw Error(body.error||'권한을 확인하세요.');
+  return body;
+}
+export function Gate({gate,refresh}:any){
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const kind=gate.gate;
+  async function request(e:React.FormEvent<HTMLFormElement>){
+    e.preventDefault();setBusy(true);
+    try{await call({action:'request',...Object.fromEntries(new FormData(e.currentTarget))});await refresh();}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
+  return <div className="gate-wrap"><section className="staff gate-body">
+    <div className="brand-symbol">W</div><small>WISFAC WORKSPACE</small>
+    <h1>{kind==='new'?'직원 접근 신청':kind==='blocked'?'접근이 차단되었습니다':'관리자 승인 대기 중'}</h1>
+    <strong>{gate.email}</strong>
+    {kind==='new'?<form onSubmit={request}><p>관리자가 본인과 부서를 확인한 후 업무 공간을 이용할 수 있습니다.</p>
+      <label>이름<input name="name" autoComplete="name" maxLength={40} required placeholder="실명을 입력하세요"/></label>
+      <label>부서<input name="department" required list="departments" maxLength={40} placeholder="부서 선택 또는 입력"/></label>
+      <datalist id="departments">{names.map(n=><option key={n}>{n}</option>)}</datalist>
+      <button disabled={busy} className="primary"><ShieldCheck size={18}/>승인 요청</button>
+    </form>:<><p>{kind==='blocked'?'접근 권한이 필요하면 관리자에게 문의하세요.':'승인되면 업무 공간이 자동으로 열립니다.'}</p>
+    <button className="secondary" onClick={refresh}><RefreshCw size={16}/>상태 확인</button></>}
+    {error&&<p role="alert">{error}</p>}
+    {/* //LIM_20261224 : 독립 계정 로그아웃 후 다른 계정으로 전환 */}
+    <button onClick={async()=>{await accountAction({action:'logout'});location.replace('/');}}>다른 계정으로 로그인</button>
+  </section></div>;
+}
+function describe(x:any){
+  return [x.name,x.department,statusName(x.status),roleName(x.role),...menus.filter(([k])=>x.grants[k]!==undefined).map(([k,n])=>n+' '+levels[x.grants[k]])].filter(Boolean).join(' · ')||'기본 설정';
+}
+export default function Staff({handoff,refresh}:{handoff:Handoff|null,refresh:()=>Promise<void>}){
+ const [reset,setReset]=useState(''),[verify,setVerify]=useState(false);
+ const [data,setData]=useState<any>(null),[draft,setDraft]=useState<any>(null),[tab,setTab]=useState('member');
+ //LIM_20261223 : 휴대폰 내장 브라우저에서도 동일하게 확인할 수 있도록 화면 내 재확인 사용
+ const [confirm,setConfirm]=useState<{status:string,message:string}|null>(null);
+ const [filter,setFilter]=useState('all'),[q,setQ]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ async function load(){
+   setError('');
+   try{setData(await call());}catch(e){setError((e as Error).message);setData(null);}
+ }
+ useEffect(()=>{void load();},[]);
+ const people:any[]=data?.people||[];
+ const me=people.find(m=>m.id===data?.me);
+ const dept=(name:string)=>data?.departments.find((d:any)=>d.department===name);
+ const departments=Array.from(new Set<string>([...names,...(data?.departments||[]).map((d:any)=>d.department)]));
+ const pending=people.filter(x=>x.status==='pending').length;
+ const shown=people.filter(m=>(filter==='all'||filter===m.status)&&[m.email,m.name,m.department,m.employeeNo||'',m.login||''].some(v=>v.toLowerCase().includes(q.toLowerCase())))
+  .sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending'));
+ const member=tab==='member';
+ const locked=member&&draft&&!mayManage(me,draft,draft.role);
+ const full=member&&['admin','manager'].includes(draft?.role);
+ const preset=member?dept(draft?.department)?.grants||{}:{};
+ const access=effective({...draft,status:'active'},preset).permissions;
+ function choose(x:any){setReset('');setVerify(false);setConfirm(null);setDraft(x);if(x&&window.innerWidth<1080)requestAnimationFrame(()=>document.querySelector('.staff-detail')?.scrollIntoView({block:'start'}));setError('');setNotice('');}
+ function patch(values:any){setReset('');setVerify(false);setConfirm(null);setDraft({...draft,...values});setNotice('');}
+ function changeTab(t:string){setTab(t);choose(null);setFilter('all');setQ('');void load();}
+ async function issue(){
+   setBusy(true);setError('');
+   try{
+     const result=await accountAction({action:'issue',id:draft.id,version:draft.version});
+     setReset(result.code);setVerify(false);
+   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ async function save(status:string){
+   const target=member?draft.email:draft.department;
+   const message=status==='blocked'?target+' 계정의 업무 접근을 차단할까요?':
+    !member?target+' 부서의 기본 권한을 적용할까요? 개인별 예외 설정은 유지됩니다.':
+    full?target+' 계정에 모든 업무와 직원 관리 권한을 부여할까요?':'';
+   if(message&&confirm?.status!==status){setConfirm({status,message});return;}
+   setConfirm(null);
+   setBusy(true);setError('');setNotice('');
+   try{
+     await call({...draft,action:tab,status,deptVersion:dept(draft.department)?.version||0});
+     setReset('');setVerify(false);setDraft(null);document.querySelector('.staff-tools')?.scrollIntoView({block:'center'});setNotice(target+' · '+(status==='blocked'?'접근을 차단했습니다.':'권한을 저장했습니다.'));await load();
+   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ return <div className="staff">
+ <div className="staff-tools">
+ <div className="staff-tabs">{[['member','직원 권한',Users],['department','부서 권한',Building2],['history','권한 이력',Clock3],['accounts','계정 이력',ShieldCheck],...(me?.role==='admin'?[['ownership','관리자 인계',LockKeyhole]]:[])].map(([k,n,Icon]:any)=>
+ <button key={k} disabled={busy} aria-pressed={tab===k} onClick={()=>changeTab(k)}><Icon size={17}/>{n}</button>)}</div>
+ <button className="secondary" disabled={busy} onClick={()=>changeTab(tab)}><RefreshCw size={16}/>새로고침</button>
+ <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+'/#join');setNotice('직원 신청 링크를 복사했습니다. 직원이 링크에서 직접 회원가입하면 승인 대기 목록에 표시됩니다.');}catch{setNotice('직원 신청 링크 · '+location.origin+'/#join');}}}><Link2 size={16}/>신청 링크 복사</button>
+ </div>
+ {notice&&<p className="staff-note" role="status">{notice}</p>}
+ {error&&<p role="alert">{error}</p>}
+ {data&&tab==='history'&&<section className="panel staff-history"><h2>최근 권한 변경 100건</h2>
+ {data.logs.length===0&&<p>아직 변경한 권한이 없습니다.</p>}
+ {data.logs.map((l:any)=><details key={l.id}><summary><b>{l.target}</b> · {l.actor} · {new Date(l.at).toLocaleString('ko-KR')}</summary><p>변경 전　{describe(l.previous)}</p><p>변경 후　{describe(l.current)}</p></details>)}</section>}
+ {data&&tab==='accounts'&&<section className="panel staff-history"><h2>직원 계정 이력 · 최근 100건</h2>
+ {!data.history.length&&<p>아직 계정 이력이 없습니다.</p>}
+ {data.history.map((h:any)=><div className="account-record" key={h.id}><strong>{h.name} ({h.login})</strong><span>{h.event}</span><small>{h.actor} · {new Date(h.at).toLocaleString('ko-KR')}</small></div>)}</section>}
+ {/* //LIM_20261224 : 직원 권한 편집과 소유권 인계를 서로 다른 화면으로 구분 */}
+ {tab==='ownership'&&me?.role==='admin'&&<Transfer key={handoff?.requestId||'offer'} me={me} people={people} handoff={handoff} refresh={refresh}/>}
+ {data&&(member||tab==='department')&&<div className="staff-layout"><section className="panel staff-list">
+ {member?<><h2>직원 {people.length}명 <span>승인 대기 {pending}</span></h2>
+ <div className="staff-find"><Search size={17}/><input aria-label="직원 검색" placeholder="이름, 아이디, 사번 검색" value={q} onChange={e=>setQ(e.target.value)}/></div>
+ <div className="staff-filters">{[['all','전체'],['pending','대기'],['active','사용 중'],['blocked','차단']].map(([k,n])=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)}>{n}</button>)}</div>
+ {shown.map(m=><button className="staff-person" disabled={busy} key={m.id} aria-pressed={draft?.id===m.id} onClick={()=>choose(m)}>
+ <span><b>{m.name||(m.role==='admin'?'소유자':m.email)}{me.id===m.id?' (나)':''}</b><small>{m.login?m.login+' · '+m.employeeNo:m.email}</small><small>{m.department||'전체 부서'} · {roleName(m.role)}</small></span>
+ <em className={m.status}>{statusName(m.status)}</em></button>)}
+ {!shown.length&&<p>조건에 맞는 직원이 없습니다.</p>}</>:<>
+ <h2>부서 {departments.length}개</h2>
+ {departments.map(d=><button className="staff-person" key={d} disabled={busy} aria-pressed={draft?.department===d} onClick={()=>choose(dept(d)||{department:d,version:0,grants:{}})}>{d}<ChevronRight size={17}/></button>)}
+ <button className="secondary" disabled={busy} onClick={()=>choose({department:'',version:0,grants:{},adding:true})}>새 부서 추가</button></>}
+ </section>
+ <section className="panel staff-detail">
+ {!draft?<div className="staff-empty"><ShieldCheck size={37}/><h2>{member?'직원을 선택하세요':'부서를 선택하세요'}</h2>
+ <p>{member?'직원이 회원가입하면 승인 대기 목록에 표시됩니다. 사번과 회사 이메일을 사내 명부에서 확인한 뒤 권한을 지정하세요.':'부서별로 메뉴 접근 범위를 지정할 수 있습니다. 직원에게 별도로 지정한 권한이 우선합니다.'}</p>
+ {member&&<button className="secondary" onClick={()=>setFilter('pending')}>승인 대기 {pending}명 보기</button>}</div>:<>
+ <h2>{member?draft.name||(draft.role==='admin'?'소유자':draft.email):draft.adding?'새 부서':draft.department}</h2>
+ {member&&<p>{draft.email} · {statusName(draft.status)}</p>}
+ {member&&draft.login&&<><strong>아이디 {draft.login} · 사번 {draft.employeeNo} · {draft.position}</strong>
+ {draft.status==='pending'&&<p className="staff-note">신청자가 직접 입력한 정보입니다. 이메일 소유 여부는 자동으로 확인되지 않습니다. 승인 전 사번과 연락처를 사내 명부와 대조하세요.</p>}</>}
+ {locked&&<p className="staff-note"><LockKeyhole size={14}/> 본인과 소유자 권한은 변경할 수 없습니다. 다른 관리자 권한은 소유자가 관리합니다.</p>}
+ <fieldset disabled={!!locked||busy}>
+ {member?<div className="staff-fields">
+ <label>직원 이름<input value={draft.name} maxLength={40} onChange={e=>patch({name:e.target.value})}/></label>
+ <label>부서<select value={draft.department} onChange={e=>patch({department:e.target.value})}>
+ {!departments.includes(draft.department)&&<option value={draft.department}>{draft.department||'전체 부서'}{!locked?' (미등록)':''}</option>}
+ {departments.map(d=><option key={d}>{d}</option>)}</select></label>
+ <label>역할<select value={draft.role} onChange={e=>patch({role:e.target.value,grants:e.target.value==='viewer'?Object.fromEntries(Object.entries(draft.grants).map(([k,v])=>[k,Math.min(1,Number(v))])):draft.grants})}>
+ {['viewer','editor',...(me.role==='admin'||full?['manager']:[]),...(draft.role==='admin'?['admin']:[])].map(r=><option value={r} key={r}>{roleName(r)}</option>)}</select></label>
+ </div>:draft.adding&&<label>부서명<input value={draft.department} maxLength={40} onChange={e=>patch({department:e.target.value})}/></label>}
+ <p>{full?'모든 업무와 직원 권한을 관리할 수 있습니다.':member?draft.role==='viewer'?'열람자는 부서 기본 권한이 높아도 조회까지만 가능합니다.':'부서 기본값 대신 개인별 권한을 선택할 수 있습니다.':'업무 기록과 변경 이력은 기본적으로 숨겨집니다. 업무 기록 이용 시 장비 관리 조회 권한도 필요합니다.'}</p>
+ <div className="staff-row staff-label"><span>메뉴</span><span>{member?'개별 설정':'부서 설정'}</span><span>{member?'적용 권한':'기본 권한'}</span></div>
+ {menus.map(([k,n,max]:any)=><div className="staff-row" key={k}><b>{n}</b>
+ {full?<span>전체 허용</span>:<select aria-label={n+' 권한'} value={draft.grants[k]??''} onChange={e=>{
+ const g={...draft.grants};if(e.target.value==='')delete g[k];else g[k]=Number(e.target.value);patch({grants:g});}}>
+ <option value="">{member?'부서 기본':'기본값'}</option>
+ {levels.slice(0,member&&draft.role==='viewer'?2:max+1).map((n,i)=><option key={i} value={i}>{n}</option>)}
+ </select>}<span className="staff-level">{levels[member?access[k]:draft.grants[k]??defaults[k]]}</span></div>)}
+ <p>등록·수정에는 메시지 전송, 파일 업로드 등 해당 메뉴의 작업이 포함됩니다. 출장·셋업 기록은 장비와 달력의 수정 권한 및 자료 조회 권한이 필요합니다.</p>
+ {confirm&&<><p role="status" className="staff-note">{confirm.message}</p><div className="staff-save">
+ <button className="secondary" onClick={()=>setConfirm(null)}>취소</button><button className="primary" onClick={()=>save(confirm.status)}>확인하고 저장</button></div></>}
+ {!locked&&!confirm&&<div className="staff-save">
+ {member&&draft.status!=='blocked'&&<button className="secondary staff-stop" onClick={()=>save('blocked')}>{draft.status==='pending'?'가입 거절':'접근 차단'}</button>}
+ <button className="primary" disabled={!draft.department.trim()||(member&&!draft.name.trim())||(!member&&draft.adding&&departments.includes(draft.department.trim()))} onClick={()=>save('active')}><Check size={16}/>{busy?'저장 중…':!member?'부서 권한 저장':draft.status==='pending'?'승인 및 저장':draft.status==='blocked'?'차단 해제 및 저장':'권한 저장'}</button>
+ </div>}</fieldset>
+ {member&&draft.login&&!locked&&draft.status==='active'&&<div className="reset-panel">
+ {reset?<><strong>일회용 재설정 코드</strong><code>{reset}</code>
+ <p>15분 안에 본인에게만 전달하세요. 비밀번호 찾기 화면에서 한 번 사용하면 모든 기기에서 로그아웃됩니다.</p>
+ <button className="secondary" onClick={()=>setReset('')}>코드 닫기</button></>:verify?<><p>{draft.login} 직원의 신원을 확인했나요? 이전 재설정 코드는 만료됩니다.</p>
+ <button className="secondary" onClick={()=>setVerify(false)}>취소</button> <button className="primary" disabled={busy} onClick={issue}>본인 확인 후 발급</button></>:
+ <button className="secondary" onClick={()=>setVerify(true)}><LockKeyhole size={15}/>비밀번호 재설정 코드 발급</button>}
+ </div>}
+ {error&&<p role="alert">{error}</p>}
+ </>}
+ </section></div>}
+ </div>;
+}

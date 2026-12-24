@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 315" fill="none">
+<!-- //LIM_20261223 : 로그인 화면의 자동화 장비와 이송 라인 도면 -->
+<defs>
+ <linearGradient id="cab" x2=".6" y2="1"><stop stop-color="#4d90fa"/><stop offset="1" stop-color="#215add"/></linearGradient>
+ <linearGradient id="glass" x2=".7" y2="1"><stop stop-color="#83d9ff" stop-opacity=".58"/><stop offset="1" stop-color="#09359b" stop-opacity=".5"/></linearGradient>
+ <pattern id="rollers" width="11" height="8" patternUnits="userSpaceOnUse"><path d="M2 0v8" stroke="#a1dbff" stroke-width="3"/></pattern>
+ <g id="machine" stroke="#acdfff" stroke-linejoin="round" stroke-width="1.2">
+  <path d="M0 0l92 46 66-33-92-46Z" fill="#6ba5fa"/>
+  <path d="M0 0v126l92 46V46Z" fill="url(#cab)"/>
+  <path d="M92 46v126l66-33V13Z" fill="#113f9e"/>
+  <path d="M6 9l80 40v69L6 78ZM99 48l53-26v69l-53 26Z" fill="url(#glass)"/>
+  <path d="M6 78l66-33 80 40M72 45V42M0 89l92 46 66-33M46 23v74m0 15v36M122 38v67m-30 48 66-33" opacity=".75"/>
+  <path d="M40 56v17m12-11v17" stroke="white" stroke-width="2.6"/>
+  <path d="M12 108l19 9m-19-4 19 9m-19-4 19 9M106 133l10-5m-10 9 10-5m-10 9 10-5"/>
+  <path d="M84 66l23 11v34l-23-11Z" fill="#3269d5"/><path d="M88 73l15 7v15l-15-7Z" fill="#122f72"/>
+  <circle cx="91" cy="95" r="2.2" fill="#63ffd6" stroke="none"/>
+  <path d="M32-2l34-17L118 7 84 24Z" fill="#2765c7"/><path d="M84 24v6L32 4v-6m86 9v6L84 30"/>
+  <path d="M134 16v-28" stroke-width="3"/><path d="M134-17v-9" stroke="#55ffdb" stroke-width="6" stroke-linecap="round"/>
+ </g>
+ <g id="box" stroke="#b5e9ff" stroke-linejoin="round"><path d="M0 0l20-10L40 0v21L20 31 0 21Z" fill="#255ec6"/><path d="M0 0l20 10L40 0 20-10Z" fill="#66a7ff"/><path d="M20 10v21M9-4l20 10v7"/></g>
+</defs>
+<g stroke="#85caff" opacity=".6"><path d="M-24 138 332 316M84 9l374 187M-8 201 346 24M78 311 468 116M41 257l371-186M19 65l412 206" stroke-dasharray="4 6"/><path d="M24 254v-10m-5 5h10M362 44V34m-5 5h10M399 229v-10m-5 5h10M87 72V62m-5 5h10"/></g>
+<path d="M59 176l179 89 157-79-178-89Z" fill="#102974" opacity=".44"/>
+<use href="#machine" transform="translate(237 59) scale(.79)"/>
+<g stroke="#9edbff" stroke-width="1.3" stroke-linejoin="round">
+ <path d="M162 214v56m40-36v55m79-135v55m43-32v53m60-85v53M210 249l147-73"/>
+ <g transform="matrix(1 -.5 1 .5 136 211)">
+  <path d="M0 0H209V50H0Z" fill="#0f44ab"/><path d="M0 3H209V47H0Z" fill="url(#rollers)"/>
+ </g>
+ <path d="M136 211v12l50 25 209-104v-13L186 236Z" fill="#164bbf"/>
+</g>
+<use href="#box" x="329" y="124"/><use href="#box" x="275" y="151"/>
+<use href="#machine" transform="translate(69 89)"/>
+<use href="#box" x="204" y="190"/>
+<g stroke="#86d7ff"><path d="M46 78v139m-5 0h10M41 78h10M68 224l88 44m-92-40 8-8m80 52 8-8"/><path d="M195 62l33-18h51M306 199l35 21h49" stroke-dasharray="3 3"/></g>
+<g fill="#5cffe1"><circle cx="195" cy="62" r="3"/><circle cx="306" cy="199" r="3"/></g>
+</svg>
