@@ -2,7 +2,7 @@
 //LIM_20261125 : 재고 보존·중복 실행·입력 검증·대화 명령 회귀 테스트
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {initialState,applyCommand,interpret,today,teams} from '../lib/domain.mjs';
+import {initialState,applyCommand,interpret,today,teams,teamRoster} from '../lib/domain.mjs';
 const command=(type,payload,requestId='test-1')=>({type,payload,requestId});
 test('재고보다 많은 출고는 차단되고 원본이 유지된다',()=>{const s=initialState();assert.throws(()=>applyCommand(s,command('inventory.move',{id:'part-1',kind:'출고',qty:25,note:'검증'}),'tester'));assert.equal(s.inventory[0].qty,24);assert.equal(s.audit.length,0);});
 test('부분 위치 이동은 총수량을 보존하고 전후 이력을 남긴다',()=>{const s=initialState();const r=applyCommand(s,command('inventory.move',{id:'part-1',kind:'이동',qty:4,location:'세종2클린룸',note:'현장 배정'}),'tester').state;assert.equal(r.inventory.filter(x=>x.code==='WF-PT-001').reduce((n,x)=>n+x.qty,0),24);assert.equal(r.inventory[0].qty,20);assert.equal(r.audit[0].before.qty,24);assert.equal(r.audit[0].after.to.qty,4);});
@@ -12,5 +12,7 @@ test('메신저에서 만든 업무는 원문 출처를 보존한다',()=>{const
 test('완료 진척은 상태와 집계에 반영된다',()=>{const r=applyCommand(initialState(),command('task.progress',{id:'task-1',progress:100}),'tester').state;assert.equal(r.tasks[0].status,'완료');assert.match(interpret('SETUP팀 분석',r).answer,/완료 1건/);});
 //LIM_20261224 : 생산팀과 CS팀의 신규 업무 담당자를 각각 검증하고 기존 팀 명부를 유지
 test('생산팀과 CS팀 업무를 각각 등록하고 기존 생산/CS팀 명부를 보존한다',()=>{const s=initialState();assert.deepEqual(teams['생산팀'],['담당자06']);assert.deepEqual(teams['CS팀'],['담당자07']);assert.deepEqual(teams['생산/CS팀'],['담당자06','담당자07']);for(const [team,owner] of [['생산팀','담당자06'],['CS팀','담당자07']]){const next=applyCommand(s,command('task.create',{title:team+' 확인',team,owner,due:today()},team), 'tester').state;assert.equal(next.tasks[0].team,team);assert.equal(next.tasks[0].owner,owner);}});
+//LIM_20261224 : 기존 운영 명부에 새 팀 키가 없어도 구성원 수와 신규 업무 등록이 유지되는지 확인
+test('기존 생산/CS 명부만 있는 데이터에서 새 팀별 명부와 업무 등록을 구성한다',()=>{const roster={'영업팀':['영업 담당'],'생산/CS팀':['생산 담당','CS 담당']};assert.deepEqual(teamRoster(roster)['생산팀'],roster['생산/CS팀']);assert.deepEqual(teamRoster(roster)['CS팀'],roster['생산/CS팀']);const s={...initialState(),roster};for(const team of ['생산팀','CS팀']){const owner=roster['생산/CS팀'][team==='생산팀'?0:1];const next=applyCommand(s,command('task.create',{title:team+' 확인',team,owner,due:today()},team),'tester').state;assert.equal(next.tasks[0].team,team);assert.equal(next.tasks[0].owner,owner);}});
 test('대화로 만든 입고는 즉시 저장하지 않고 초안만 반환한다',()=>{const s=initialState();const result=interpret('진공 센서 5개 입고해줘',s);assert.equal(result.draft.type,'inventory.move');assert.equal(result.draft.payload.qty,5);assert.equal(s.inventory[0].qty,24);});
 test('같은 품목이 여러 위치이면 위치를 명확히 물어본다',()=>{const s=initialState();s.inventory.push({...s.inventory[0],id:'another',location:'세종1클린룸'});const r=interpret('진공 센서 5개 입고해줘',s);assert.equal(r.draft,undefined);assert.match(r.answer,/보관 위치/);});

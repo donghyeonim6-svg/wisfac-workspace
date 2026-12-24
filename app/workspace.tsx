@@ -19,7 +19,8 @@ import Products from './products';
 //LIM_20261126 : 대화 중심 자료·장비 화면 연결
 import {Documents,Equipment} from './catalog';
 import {Camera} from 'lucide-react';
-import {teams as defaultTeams,today,dateAdd,interpret} from '../lib/domain.mjs';
+//LIM_20261224 : 이전 통합팀 명부가 있는 운영 데이터도 새 생산·CS 화면에서 이어 사용
+import {teams as defaultTeams,teamRoster,today,dateAdd,interpret} from '../lib/domain.mjs';
 const nav=[['home','업무 홈',LayoutDashboard],['calendar','업무 달력',CalendarDays],['tasks','팀별 업무',Users],['products','카메라 · 제품 QR',Camera],['inventory','재고 · 부품 추적',Boxes],['messenger','팀 메신저',MessageSquare],['files','자료관리',FolderOpen],['equipment','장비 관리',MapPin],['records','업무 기록',ClipboardList],['audit','변경 이력',History],['staff','관리자',ShieldCheck]] as const;
 const blank={tasks:[],events:[],inventory:[],messages:[],files:[],audit:[]};
 const fmt=(d:string)=>new Date(d).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -28,7 +29,7 @@ const teamNames=Object.keys(defaultTeams);
 export default function Workspace(){
  const [state,setState]=useState<any>(blank),[revision,setRevision]=useState(0),[user,setUser]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[unauth,setUnauth]=useState(false);
  //LIM_20261224 : 직원 실명은 로그인 후 서버에서 받은 팀별 명부만 사용
- const teams:Record<string,string[]>=state?.roster??defaultTeams;
+ const teams:Record<string,string[]>=teamRoster(state?.roster);
  const [page,setPage]=useState('home'),[mobileNav,setMobileNav]=useState(false),[assistant,setAssistant]=useState(false),[query,setQuery]=useState(''),[team,setTeam]=useState('전체'),[room,setRoom]=useState('전체'),[company,setCompany]=useState('전체'),[kind,setKind]=useState('전체');
  const [modal,setModal]=useState<any>(null),[form,setForm]=useState<any>({}),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[chat,setChat]=useState<any[]>([]),[input,setInput]=useState(''),[message,setMessage]=useState(''),[listening,setListening]=useState(false),[draft,setDraft]=useState<any>(null),[month,setMonth]=useState(today().slice(0,7)),[selectedDate,setSelectedDate]=useState(today());
  //LIM_20261130 : 상시 입력창의 카메라 실행 요청을 QR 화면으로 전달
