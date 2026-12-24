@@ -1,3 +1,4 @@
+/* //LIM_20261224 : 가입 부서 선택에도 기존 가입 입력란과 동일한 디자인 적용 */
 /* //LIM_20261223 : PC와 휴대폰 공통 직원 로그인 및 가입 화면 */
 .account-page{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:36px 26px;background:radial-gradient(ellipse at 82% 0%,#e2ebff,transparent 60%),#f3f6fb;color:#142440}
 .account-panel{border-radius:24px;box-shadow:0 20px 70px #19356316,0 2px 6px #19356309;width:min(960px,100%);display:grid;grid-template-columns:44% 56%;overflow:hidden;background:white}
@@ -17,10 +18,10 @@
 .account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
 .account-span{grid-column:1/-1}
 .account-field,.account-grid label{display:grid;gap:7px;min-width:0;font-size:14px;font-weight:600}
-.account-box,.account-grid input,.account-field>input{width:100%;min-width:0;border:1px solid #d6dfeb;border-radius:10px;padding:0 14px;height:48px;gap:10px;background:#fff}
+.account-box,.account-grid :is(input,select),.account-field>input{width:100%;min-width:0;border:1px solid #d6dfeb;border-radius:10px;padding:0 14px;height:48px;gap:10px;background:#fff}
 .account-box svg{color:#8391a8;flex-shrink:0}.account-box button{display:grid;place-items:center;padding:7px;margin-right:-7px}
-.account-box:focus-within,.account-grid input:focus,.account-field>input:focus{outline:3px solid #2154e513;border-color:#2460e8}
-.account-box input,.account-grid input,.account-field>input{font-size:15px;font-weight:400;color:#172b48}
+.account-box:focus-within,.account-grid :is(input,select):focus,.account-field>input:focus{outline:3px solid #2154e513;border-color:#2460e8}
+.account-box input,.account-grid :is(input,select),.account-field>input{font-size:15px;font-weight:400;color:#172b48}
 .account-box input{background:transparent;outline:0;border:0;padding:0;height:100%;flex:1;min-width:0}
 .account-content input::placeholder{color:#8795ab}
 .account-options{justify-content:space-between;color:#445671}.account-options label{gap:7px;cursor:pointer}.account-options input{width:16px;height:16px;margin:0;accent-color:#1d4ce8}
@@ -39,7 +40,7 @@
  .account-visual{padding:28px 24px;min-height:114px;justify-content:center}.account-visual img{width:205px;position:absolute;right:12px;bottom:-18px;opacity:.75;margin:0}
  .account-tag{display:none}.account-content,.account-wide .account-content{max-width:510px;margin:0 auto;padding:36px 24px max(34px,env(safe-area-inset-bottom))}
  .account-wide .account-content{padding-top:22px}.account-wide .account-visual{min-height:80px;padding:18px 24px}
- .account-box input,.account-field>input,.account-grid input{font-size:16px}.account-content h1{font-size:26px}.account-grid{gap:12px}
+ .account-box input,.account-field>input,.account-grid :is(input,select){font-size:16px}.account-content h1{font-size:26px}.account-grid{gap:12px}
  .account-page input::placeholder{font-size:14px}.account-back{margin-bottom:15px}.account-owner{min-height:48px}
 }
 @media(max-width:360px){.account-visual img{width:150px}.account-grid{grid-template-columns:1fr}}

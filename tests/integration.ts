@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {checkRecords} from './records-api.mjs';
-//LIM_20261224 : 테스트 종료 시 자동 해제하는 메모리 DB
-//LIM_20261224 : 호스팅 빌드 중에도 시험 프로세스에서만 인메모리 DB 사용
+//LIM_20261224 : 이 시험 프로세스의 연결끼리만 메모리 DB를 공유하고 마지막 연결 종료 시 폐기
+import {createClient} from '@libsql/client';
 delete process.env.RENDER;
 delete process.env.TURSO_AUTH_TOKEN;
 process.env.NODE_ENV='test';
-process.env.TURSO_DATABASE_URL='file::memory:';
+process.env.TURSO_DATABASE_URL='file::memory:?cache=shared';
+const keepAlive=createClient({url:process.env.TURSO_DATABASE_URL});
 const setupKey=process.env.WISFAC_SETUP_KEY=randomBytes(32).toString('hex');
 const {migrate,client}=await import('../server/storage');
 const {service}=await import('../server/http');
@@ -100,7 +101,11 @@ try{
  await call('staff',remove,mgr.session,409);
  const afterDelete=await call('workspace',null,admin);
  assert.equal(afterDelete.handoff,null);
- assert.deepEqual(afterDelete.state,beforeDelete.state);
+ //LIM_20261224 : 업무와 이력은 동일하고 계정으로 추가된 담당자만 현재 명부에서 제외
+ const {roster:beforeRoster,...beforeWork}=beforeDelete.state;
+ const {roster:afterRoster,...afterWork}=afterDelete.state;
+ assert.deepEqual(afterWork,beforeWork);
+ assert(beforeRoster['영업팀'].includes('teststaff')&&!afterRoster['영업팀'].includes('teststaff'));
  assert.equal(await find(remove.confirm),undefined);
  for(const auth of [temp.session,second])await call('workspace',null,auth,401);
  await call('account',{action:'login',login:remove.confirm,password:base.password},{},401);
@@ -119,6 +124,59 @@ try{
  await call('staff',del(other.row),admin);
  await call('workspace',null,other.session,401);
  console.log('PASS staff deletion, permissions, sessions, handoff, retained history, re-registration');
+ //LIM_20261224 : 부서명 변경과 담당자, 권한, 업무, 일정, 이전 대화, 세션 및 삭제 검증
+ const deptList=async()=> (await call('account?departments=1')).departments as string[];
+ const deptRow=async(name:string)=>(await call('staff',null,admin)).departments.find((d:any)=>d.department===name);
+ const createDept={action:'department',department:'품질팀',adding:true,version:0,grants:{tasks:2,calendar:2,messenger:2}};
+ await call('staff',createDept,staff,403);
+ await call('staff',{...createDept,department:'전체'},admin,400);
+ await call('staff',createDept,admin);
+ await call('staff',createDept,admin,400);
+ assert((await deptList()).includes('품질팀'));
+ const qa={...base,department:'품질팀',login:'qateam',name:'검사 담당',employeeNo:'QA02',email:'qa@example.test'};
+ await call('account',qa,{},201);
+ const qDept=await deptRow('품질팀');
+ await call('staff',{...await find(qa.login),action:'member',status:'active',role:'editor',grants:{inventory:2},deptVersion:qDept.version},admin);
+ const qaSession=(await login(qa)).session;
+ const work=async()=>await call('workspace',null,qaSession);
+ const assign={title:'부서 이관',team:'품질팀',owner:qa.name,date:'2026-12-24',due:'2026-12-24'};
+ for(const type of ['task.create','event.create','message.send']){
+  await call('workspace',{type,requestId:crypto.randomUUID(),revision:(await work()).revision,
+   payload:type==='message.send'?{room:'품질팀',text:'기존 기록'}:assign},qaSession);
+ }
+ const rename={...qDept,original:'품질팀',action:'department',department:'공정팀'};
+ await call('staff',{...rename,department:'영업팀'},admin,400);
+ await call('staff',rename,admin);
+ await call('staff',rename,admin,409);
+ await call('account',{...qa,department:'품질팀'}, {},400);
+ const moved=await work();
+ assert.equal((await find(qa.login)).department,'공정팀');
+ assert(moved.state.roster['공정팀'].includes(qa.name)&&!moved.state.teamNames.includes('품질팀'));
+ assert.equal(moved.state.tasks[0].team,'공정팀');
+ assert.equal(moved.state.events.at(-1).team,'공정팀');
+ assert.equal(moved.state.messages.at(-1).room,'공정팀');
+ const drop={action:'deleteDepartment',snapshot:(await deptRow('공정팀')).snapshot,department:'공정팀',confirm:'공정팀',version:(await deptRow('공정팀')).version,count:1};
+ //LIM_20261224 : 확인한 대상이 달라지면 같은 인원수라도 부서 삭제 차단
+ await call('staff',{...drop,snapshot:'outdated',moveTo:'CS팀',moveVersion:(await deptRow('CS팀')).version},admin,409);
+ await call('staff',drop,admin,400);
+ await call('staff',{...drop,confirm:'오타'},admin,400);
+ await call('staff',{...drop,count:0},admin,409);
+ await call('staff',{...drop,moveTo:'CS팀',moveVersion:0},admin,409);
+ await call('staff',{...drop,moveTo:'CS팀',moveVersion:(await deptRow('CS팀')).version},admin);
+ const done=await work();
+ assert(!done.state.teamNames.includes('공정팀'));
+ assert.equal(done.state.messages.at(-1).room,'이전 대화');
+ assert.equal(done.state.events.at(-1).team,'이전 팀 · 공정팀');
+ assert.equal(done.state.tasks[0].team,'이전 팀 · 공정팀');
+ assert.equal(done.user.permissions.inventory,2);
+ assert.equal(done.user.permissions.tasks,1);
+ assert.equal((await find(qa.login)).department,'CS팀');
+ assert((await call('staff',null,admin)).logs.some((l:any)=>l.current.status==='departmentDeleted'&&l.current.moveTo==='CS팀'));
+ await call('staff',{action:'deleteDepartment',department:'생산팀',confirm:'생산팀',count:0,version:(await deptRow('생산팀')).version},admin);
+ await migrate();
+ assert(!(await deptList()).includes('생산팀'));
+ assert(!(await work()).state.teamNames.includes('생산팀'));
+ console.log('PASS department creation, duplicate prevention, rename, reassignment, archive, default deletion, persistence');
  const offer={action:'offer',id:worker.id,sender:people.me,senderVersion:0,version:1,confirm:base.login,password:ownerPass};
  await call('ownership',offer,staff,403);
  await call('ownership',offer,admin);
@@ -130,4 +188,5 @@ try{
  console.log('PASS setup, authentication, employees, persistence, file chunks, ownership');
 }finally{
  server.close();client.close();
+ keepAlive.close();
 }

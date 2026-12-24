@@ -1,6 +1,8 @@
 //LIM_20261224 : 독립 서버 저장소에 연결
 //LIM_20261223 : 승인된 직원에게 허용된 업무만 전달하고 모든 명령의 권한을 저장 전에 재검사
 //LIM_20261224 : 앱 동기화 시 로그인한 당사자의 관리자 인계 요청만 전달
+//LIM_20261224 : 업무와 부서 명부를 동일한 시점에 조회하고 실제 직원 이름은 권한에 따라 전달
+import {directory,departmentQuery} from '../../../lib/departments';
 import {handoffFor} from '../../../lib/ownership';
 import {env} from '../../../server/storage';
 import {initialState,applyCommand} from '../../../lib/domain.mjs';
@@ -11,20 +13,30 @@ async function context(request:Request){
   const c=await authorize(request);
   if(c instanceof Response)return c;
   const select=c.db.prepare("SELECT payload,revision FROM workspaces WHERE id='main'");
-  let row=await select.first<{payload:string,revision:number}>();
+  const canAssign=c.user.permissions.tasks||c.user.permissions.calendar;
+  const [current,departments,people]=await c.db.batch([
+    select,c.db.prepare(departmentQuery),
+    c.db.prepare("SELECT department,name FROM members WHERE status='active' AND name<>'' AND ?=1 ORDER BY name").bind(Number(!!canAssign))
+  ]);
+  let row=current.results[0];
   if(!row&&c.user.owner){
     await c.db.prepare("INSERT OR IGNORE INTO workspaces (id,payload,revision) VALUES ('main',?,0)").bind(JSON.stringify({...initialState(),tasks:[],events:[],inventory:[],messages:[],demo:false})).run();
     row=await select.first<{payload:string,revision:number}>();
   }
   if(!row)throw Error('DB');
-  return {...c,state:JSON.parse(row.payload),revision:row.revision};
+  const state=JSON.parse(row.payload);
+  return {...c,state,revision:row.revision,directory:directory(state,departments.results,people.results)};
+}
+function visible(state:any,c:any){
+  const view=project({...state,roster:c.directory.roster},c.user);
+  return {...view,teamNames:c.directory.names,setupTeam:c.directory.setup};
 }
 const unavailable=()=>json({error:'업무 저장소에 연결하지 못했습니다.'},503);
 export async function GET(req:Request){
   try{
     const c=await context(req);
     if(c instanceof Response)return c;
-    return json({state:project(c.state,c.user),revision:c.revision,user:c.user,handoff:await handoffFor(c.db,c.uid)});
+    return json({state:visible(c.state,c),revision:c.revision,user:c.user,handoff:await handoffFor(c.db,c.uid)});
   }catch{return unavailable();}
 }
 export async function POST(req:Request){
@@ -38,7 +50,7 @@ export async function POST(req:Request){
     if(c instanceof Response)return c;
     const command=JSON.parse(raw);
     if(!permits(c.user,command?.type))return denied();
-    if(c.state.applied.includes(command.requestId))return json({state:project(c.state,c.user),revision:c.revision,duplicate:true});
+    if(c.state.applied.includes(command.requestId))return json({state:visible(c.state,c),revision:c.revision,duplicate:true});
     if(command.revision!==c.revision)return conflict();
     if(command.type==='file.register'){
       const file=await env.BUCKET?.head(String(command.payload?.id||''));
@@ -46,10 +58,10 @@ export async function POST(req:Request){
       command.payload={id:command.payload.id,name:file.customMetadata?.name||'file',size:file.size};
     }
     let result;
-    try{result=applyCommand(c.state,command,c.email);}catch(e){return json({error:(e as Error).message},400);}
+    try{result=applyCommand(c.state,command,c.email,c.directory);}catch(e){return json({error:(e as Error).message},400);}
     const saved=await c.db.prepare(`UPDATE workspaces SET payload=?,revision=revision+1
       WHERE id='main' AND revision=? AND ${stillAllowed}`).bind(JSON.stringify(result.state),c.revision,...versionOf(c.member)).run();
     if(!saved.meta.changes)return conflict();
-    return json({state:project(result.state,c.user),revision:c.revision+1,target:result.target});
+    return json({state:visible(result.state,c),revision:c.revision+1,target:result.target});
   }catch(e){return e instanceof SyntaxError?json({error:'요청을 확인하세요.'},400):unavailable();}
 }

@@ -1,8 +1,23 @@
 'use client';
 //LIM_20261223 : 직원 자체 계정과 소유자 로그인 분리, 회원가입 및 복구 화면
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {ArrowLeft,ArrowRight,Eye,EyeOff,LockKeyhole,UserRound,ShieldCheck,LogOut,CheckCircle2} from 'lucide-react';
-import {teams} from '../lib/domain.mjs';
+//LIM_20261224 : 가입 화면과 접근 신청에서 같은 부서 목록 사용
+export function useDepartments(enabled:boolean){
+ const [options,setOptions]=useState<string[]>([]);
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+   if(!enabled)return;
+   const controller=new AbortController();
+   setFailed(false);
+   fetch('/api/account?departments=1',{cache:'no-store',signal:controller.signal})
+     .then(async r=>{if(!r.ok)throw Error();return r.json()})
+     .then(d=>{if(!controller.signal.aborted)setOptions(d.departments)})
+     .catch(()=>{if(!controller.signal.aborted)setFailed(true)});
+   return ()=>controller.abort();
+ },[enabled]);
+ return {options,failed};
+}
 //LIM_20261224 : 새 비밀번호와 확인란에 최소 4자 기준 적용
 import {MIN_PASSWORD_LENGTH} from '../lib/password-policy';
 import './accounts.css';
@@ -45,6 +60,7 @@ type Mode='login'|'register'|'sent'|'reset';
 export default function Accounts({hosted=false}:{hosted?:boolean}){
  //LIM_20261224 : 최초 소유자 등록 주소와 초기화 키 확인
  const [mode,setMode]=useState<Mode>(()=>['#join','#setup'].includes(location.hash)?'register':'login');
+ const {options,failed}=useDepartments(mode==='register');
  const setup=mode==='register'&&location.hash==='#setup';
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[login,setLogin]=useState('');
  //LIM_20261224 : 인계 완료 후 직원 세션 재로그인 안내
@@ -88,8 +104,8 @@ export default function Accounts({hosted=false}:{hosted?:boolean}){
  {join&&<div className="account-grid">
  <label>이름<input required name="name" autoComplete="name" maxLength={40} placeholder="실명"/></label>
  <label>사번<input required name="employeeNo" maxLength={32} pattern="[a-zA-Z0-9_\-]+" placeholder="영문, 숫자, - 또는 _"/></label>
- <label>부서<input required name="department" list="team-options" maxLength={40} placeholder="선택 또는 입력"/></label>
- <datalist id="team-options">{Object.keys(teams).map(team=><option key={team} value={team}/>)}</datalist>
+ <label>부서<select required name="department" defaultValue=""><option value="" disabled>{failed?'부서 조회 실패 · 새로고침하세요':options.length?'부서 선택':'부서 불러오는 중…'}</option>
+ {options.map(team=><option key={team}>{team}</option>)}</select></label>
  <label>직급<input required name="position" maxLength={40} placeholder="예) 대리"/></label>
  <label className="account-span">회사 이메일<input name="email" type="email" autoComplete="email" required maxLength={200} placeholder="name@company.com"/></label></div>}
  <label className="account-field">아이디<div className="account-box"><UserRound size={18}/>

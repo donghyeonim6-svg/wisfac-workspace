@@ -8,6 +8,8 @@ import {json,denied,sameSite,authorize,stillAllowed,versionOf,conflict} from '..
 import {activity,allowed,cookieFor,digest,employeeIdentity,passwordHash,randomKey,sessionToken,verifyPassword} from '../../../lib/employee';
 import {mayManage} from '../../../lib/access.mjs';
 //LIM_20261224 : 직접 입력한 폐지 부서로 신규 가입하는 경우도 차단
+//LIM_20261224 : 회원가입에는 공개 가능한 부서 이름만 제공하고 폐지된 부서로 가입 방지
+import {publicDepartments} from '../../../lib/departments';
 import {retiredTeam} from '../../../lib/domain.mjs';
 export const dynamic='force-dynamic';
 const bad=(error:string)=>json({error},400);
@@ -18,6 +20,7 @@ const loginError=()=>json({error:'아이디 또는 비밀번호를 확인하세�
 const invalidCode=()=>bad('아이디와 재설정 코드를 확인하세요. 코드는 발급 후 15분간 유효합니다.');
 const duplicate=()=>json({error:'이미 신청한 아이디, 사번 또는 이메일입니다. 기존 계정이 없다면 관리자에게 문의하세요.'},409);
 export async function GET(req:Request){
+  if(new URL(req.url).searchParams.get('departments')==='1')return json({departments:await publicDepartments(env.DB)});
   //LIM_20261223 : 로그인 성공 후 동일 브라우저에서 세션 쿠키 전달 여부 확인
   return json({signedIn:!!(await employeeIdentity(req,env.DB!)),cookieReceived:!!sessionToken(req)});
 }
@@ -83,14 +86,16 @@ export async function POST(req:Request){
       const exists=await db.prepare("SELECT 1 FROM members WHERE role='admin' LIMIT 1").first();
       if(setup&&exists)return json({error:'이미 소유자가 설정되었습니다.'},409);
       if(!setup&&!exists)return json({error:'최초 소유자 설정이 필요합니다.'},409);
+      if(!await db.prepare('SELECT 1 FROM departments WHERE department=?').bind(department).first())
+        return bad('현재 목록에서 부서를 다시 선택해 주세요.');
       const id='employee:'+crypto.randomUUID();
       const encoded=passwordHash(password);
       //LIM_20261223 : 외부에서 전달된 역할과 승인값은 무시하고 중복 신청은 원자적으로 거절
       const [registered]=await db.batch([
         db.prepare(`INSERT OR IGNORE INTO employee_accounts(member,login,employee_no,position,email,password_hash)
           SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM members WHERE lower(email)=?)
-            AND (?=0 OR NOT EXISTS (SELECT 1 FROM members WHERE role='admin'))`)
-          .bind(id,login,employeeNo,position,email,encoded,email,Number(setup)),
+            AND EXISTS(SELECT 1 FROM departments WHERE department=?) AND (?=0 OR NOT EXISTS (SELECT 1 FROM members WHERE role='admin'))`)
+          .bind(id,login,employeeNo,position,email,encoded,email,department,Number(setup)),
         db.prepare(`INSERT INTO members(id,email,name,department,role,status,changed)
           SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employee_accounts WHERE member=?)`)
           .bind(id,email,name,department,setup?'admin':'viewer',setup?'active':'pending',new Date().toISOString(),id),

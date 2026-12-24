@@ -3,7 +3,9 @@
 import {env} from '../../../server/storage';
 import {identity,authorize,json,sameSite,denied,conflict,parseMember,stillAllowed,versionOf} from '../../../lib/membership';
 import {cleanGrants,mayManage} from '../../../lib/access.mjs';
-import {teams,retiredTeam} from '../../../lib/domain.mjs';
+//LIM_20261224 : 저장된 부서만 노출하고 변경과 삭제는 전용 트랜잭션으로 처리
+import {manageDepartment,departmentQuery,membershipSnapshot} from '../../../lib/departments';
+import {retiredTeam} from '../../../lib/domain.mjs';
 export const dynamic='force-dynamic';
 const error=()=>json({error:'권한 정보를 처리하지 못했습니다. 다시 시도해 주세요.'},503);
 const bad=()=>json({error:'이름, 부서, 상태 및 권한 값을 확인하세요.'},400);
@@ -16,7 +18,7 @@ export async function GET(req:Request){
     //LIM_20261223 : 승인에 필요한 직원 정보만 조인하며 비밀번호 및 보안 정보는 응답에서 제외
     const [people,departments,logs,history]=await c.db.batch([
       c.db.prepare('SELECT m.*,a.login,a.employee_no AS employeeNo,a.position FROM members m LEFT JOIN employee_accounts a ON a.member=m.id ORDER BY m.changed DESC'),
-      c.db.prepare('SELECT * FROM departments ORDER BY department'),
+      c.db.prepare(departmentQuery),
       c.db.prepare('SELECT * FROM permission_log ORDER BY at DESC LIMIT 100'),
       //LIM_20261224 : 탈퇴 후에도 계정 이력을 유지하고 재가입 계정과 구분
       c.db.prepare('SELECT h.*,a.login,m.name FROM account_history h LEFT JOIN members m ON m.id=h.member LEFT JOIN employee_accounts a ON a.member=h.member ORDER BY h.at DESC LIMIT 100')
@@ -26,7 +28,9 @@ export async function GET(req:Request){
     const peopleList=people.results.map(parseMember).map(m=>retiredTeam(m.department)
       ?{...m,priorPreset:presets.find(d=>d.department===m.department)}:m);
     return json({me:c.uid,history:history.results,people:peopleList,
-      departments:presets.filter(d=>!retiredTeam(d.department)),
+      //LIM_20261224 : 삭제 확인 화면에서 본 직원 구성을 서버에서 대조할 수 있도록 표시
+      departments:presets.filter(d=>!retiredTeam(d.department)).map(d=>({...d,
+        snapshot:membershipSnapshot(peopleList.filter(m=>m.department===d.department))})),
       logs:logs.results.map((l:any)=>({...l,previous:JSON.parse(String(l.previous)),current:JSON.parse(String(l.current))}))});
   }catch{return error();}
 }
@@ -50,7 +54,7 @@ export async function POST(req:Request){
     if(p.action==='request'){
       if(!name||name.length>40)return bad();
       const result=await env.DB!.prepare(`INSERT OR IGNORE INTO members (id,email,role,name,department,status,changed)
-        VALUES (?,?,'viewer',?,?,'pending',?)`).bind(who.id,who.email,name,department,at).run();
+        SELECT ?,?,'viewer',?,?,'pending',? WHERE EXISTS(SELECT 1 FROM departments WHERE department=?)`).bind(who.id,who.email,name,department,at,department).run();
       return result.meta.changes?json({ok:true}):conflict();
     }
     const c=await authorize(req);
@@ -84,28 +88,23 @@ export async function POST(req:Request){
       ]);
       return removed.meta.changes===1?json({ok:true}):conflict();
     }
+    if(p.action==='department'||p.action==='deleteDepartment')return manageDepartment(c,p);
     let grants;
     try{grants=cleanGrants(p.grants);}catch{return bad();}
     const dept=await db.prepare('SELECT * FROM departments WHERE department=?').bind(department).first<any>();
-    const known=!!dept||Object.hasOwn(teams,department);
+    const known=!!dept;
     let change,previous,current,target;
-    if(p.action==='department'){
-      if((dept?.version||0)!==p.version)return conflict();
-      previous={grants:JSON.parse(dept?.grants||'{}')};current={grants};target='부서 · '+department;
-      change=db.prepare(`INSERT INTO departments(department,grants,version) SELECT ?,?,1 WHERE ${stillAllowed}
-        ON CONFLICT(department) DO UPDATE SET grants=excluded.grants,version=departments.version+1
-        WHERE departments.version=?`).bind(department,JSON.stringify(grants),...versionOf(member),p.version);
-    }else if(p.action==='member'){
+    if(p.action==='member'){
       if(!name||name.length>40||!['active','blocked'].includes(p.status)||typeof p.id!=='string')return bad();
       const row=await db.prepare('SELECT * FROM members WHERE id=?').bind(p.id).first<any>();
       if(!row||!mayManage(member,row,p.role))return denied();
       if(retired&&row.department!==department)return selectTeam();
-      if(p.status==='active'&&!known)return json({error:'등록된 부서를 선택하거나 부서 권한에서 먼저 추가하세요.'},400);
+      if(!known&&(p.status==='active'||row.department!==department))return json({error:'등록된 부서를 선택하거나 부서 관리에서 먼저 추가하세요.'},400);
       if((dept?.version||0)!==p.deptVersion||row.version!==p.version)return conflict();
       previous=profile(parseMember(row));current={name,department,role:p.role,status:p.status,grants};target=row.email;
       change=db.prepare(`UPDATE members SET name=?,department=?,role=?,status=?,grants=?,changed=?,version=version+1
-        WHERE id=? AND version=? AND COALESCE((SELECT version FROM departments WHERE department=?),0)=?
-        AND ${stillAllowed}`).bind(name,department,p.role,p.status,JSON.stringify(grants),at,p.id,p.version,department,p.deptVersion,...versionOf(member));
+        WHERE id=? AND version=? AND COALESCE((SELECT version FROM departments WHERE department=?),-1)=?
+        AND ${stillAllowed}`).bind(name,department,p.role,p.status,JSON.stringify(grants),at,p.id,p.version,department,known?p.deptVersion:-1,...versionOf(member));
     }else return bad();
     //LIM_20261223 : 동일 트랜잭션에서 성공한 변경에 대해서만 로그를 남김
     const log=db.prepare(`INSERT INTO permission_log(id,at,actor,target,previous,current)
